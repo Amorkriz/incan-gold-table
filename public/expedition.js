@@ -74,6 +74,7 @@ function description(room) {
     if(ended(g))return `${title(c)}无人带走，永久遗失`;
     return `${title(c)}价值 ${c.value} 分，独自撤退才能带走`;
   }
+  if(!c.share&&g.stage!=='choosing')return '翻牌时宝石不够平分，本张未直接分配';
   if(!c.share)return `宝石不够平分，${c.value} 颗全部留在路上`;
   return `探险者每人分得 ${c.share} 颗${g.stage==='choosing'&&c.left?'，余 '+c.left+' 颗留在路上':'宝石'}`;
 }
@@ -137,7 +138,7 @@ function controls(room) {
     const active=Object.values(g.seats).filter(p=>p.active);
     const voted=active.filter(p=>p.voted).length;
     if(!s.active)return `<div class="gameFeedback"><h3>已安全回营 · 带回 ${s.secured} 颗宝石</h3>
-      <p>还有 ${active.length} 人在探险，下一轮自动出发</p></div>`;
+      <p>还有 ${active.length} 人在探险，${g.round===5?'本轮结束后公布总分':'下一轮自动出发'}</p></div>`;
     return `<div class="actionInfo"><b>${s.choice?'已选'+(s.choice==='A'?'继续':'撤退')+' · 可改选':'决定去留'}</b><span>${voted} / ${active.length} 人已选</span></div>
       <div class="choices">${['A','B'].map(c=>`<button class="choice ${c} ${s.choice===c?'picked':''}" data-do="vote" data-id="${c}" aria-pressed="${s.choice===c}">
         ${i(c==='A'?'mountain':'tent',28)}${c==='A'?'继续':'撤退'}${s.choice===c?i('check',18):''}</button>`).join('')}</div>`;

@@ -178,15 +178,32 @@ async function watch() {
 }
 window.addEventListener('online',()=>{if(token)watch()});
 document.addEventListener('visibilitychange',()=>{if(token&&!document.hidden)watch()});
+// A long poll can deliver the new controls before the preceding POST returns.
+// Remember the latest tap, but never transfer a move to another card or session.
+let pendingMove;
+function flushMove() {
+  const move=pendingMove;
+  pendingMove=null;
+  if(!move||move.token!==token||!room?.game||move.extras.ballotId!==room.ballot.id)return;
+  if(move.action==='vote'){
+    const seat=room.game.seats[room.me];
+    if(room.game.stage!=='choosing'||!seat.active||seat.choice===move.extras.choice)return;
+  }else if(!isHost()||room.game.msLeft==null)return;
+  action(move.action,move.extras);
+}
 async function action(action,extras={}) {
-  if(busy||!room)return;
+  if(!room)return;
+  if(busy){
+    if(room.game&&(action==='vote'||action==='advance'))pendingMove={action,extras,token};
+    return;
+  }
   busy=true;
   const session=token;
   if(action==='leave')currentPoll?.abort();
   try{
     const data=await api('action',{code,action,...extras});
     if(session!==token)return;
-    modal.close();
+    if(!room.game||!['vote','advance'].includes(action))modal.close();
     if(data.room)update(data.room);else leave();
     return true;
   }catch(e){
@@ -194,7 +211,7 @@ async function action(action,extras={}) {
     if([401,404].includes(e.status)) leave();
     else if(action==='leave') watch();
     toast(e.message);
-  }finally{busy=false}
+  }finally{busy=false;flushMove()}
 }
 function member(p,onTable) {
   const owner=p.id===room.hostId, mine=p.id===room.me;
