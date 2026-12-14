@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { newGame, gameView, choose, advance, TREASURES, HAZARDS, ARTIFACTS } from './game.mjs';
 import { randomBytes, randomInt, createHash } from 'node:crypto';
 import { createReadStream, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { realpath, stat } from 'node:fs/promises';
@@ -127,7 +128,7 @@ function addPlayer(room, { name, avatar }, token) {
 // Keep the original labels separate from the secret permutation. Repeated labels
 // represent distinct physical cards, and a restored table retains its exact order.
 function makeDeck(mode, cards) {
-  check(['custom', 'none'].includes(mode), 400, 'BAD_DECK', '请选择有效的牌组。');
+  check(['classic', 'custom', 'none'].includes(mode), 400, 'BAD_DECK', '请选择有效的牌组。');
   let labels = [];
   if (mode === 'custom') {
     check(Array.isArray(cards) && cards.length >= 1 && cards.length <= 100,
@@ -153,6 +154,10 @@ function dealFirst(deck) {
 }
 function deckView(room, me) {
   const { mode, labels, order, dealt } = room.deck;
+  if (mode === 'classic') {
+    return { mode, total: TREASURES.length + HAZARDS.length * 3 + ARTIFACTS.length,
+      treasures: TREASURES, hazards: HAZARDS, artifacts: ARTIFACTS };
+  }
   const history = order.slice(0, dealt).map(i => labels[i]);
   return {
     mode, total: labels.length, remaining: labels.length - dealt, history,
@@ -160,7 +165,23 @@ function deckView(room, me) {
     cards: mode === 'custom' && me === room.hostId ? labels : null
   };
 }
-function view(room, me) {
+// The server is the only guide. The client's clock is purely for presentation.
+function view(room, me, time) {
+  if (room.game) {
+    const g = room.game;
+    const game = gameView(g, me);
+    game.msLeft = room.nextAt == null ? null : Math.max(0, room.nextAt - time);
+    game.rounds = room.rounds.map(({ round, hazard, turns, secured }) => ({
+      round, hazard, turns, ...secured[me]
+    }));
+    return {
+      code: room.code, version: room.version, hostId: room.hostId, phase: room.phase, me,
+      deck: deckView(room, me), game,
+      ballot: { id: room.ballotId, revealed: g.stage !== 'choosing', mine: g.seats[me].choice },
+      players: room.players.map(({ id, name, bot, ready, online, seat, avatar }) =>
+        ({ id, name, bot, ready, online, seat, avatar }))
+    };
+  }
   const atTable = room.phase === 'table';
   const revealed = atTable && room.revealed;
   const mine = room.players.find(p => p.id === me);
@@ -195,6 +216,12 @@ function designate(room, next) {
   next.ready = true;
 }
 function reset(room) {
+  if (room.game) {
+    delete room.game;
+    delete room.nextAt;
+    delete room.rounds;
+    room.players = room.players.filter(p => !p.replacement);
+  }
   room.phase = 'lobby';
   if (room.deck.mode === 'numbers') room.deck = makeDeck('none');
   room.deck.order = [];
@@ -233,12 +260,86 @@ function splitScore(room, { version, amount, targets }) {
   // Commit only after validating everyone. The unassigned remainder stays unallocated.
   for (const p of recipients) p.score += share;
 }
-function act(room, me, body) {
+// Bots use only public information and their own carried gems. No draw order,
+// other players' choices or tent contents are consulted.
+function botDecision(game, seat) {
+  const hazards = game.path.filter(c => c.kind === 'hazard').length;
+  const prize = game.path.some(c => c.kind === 'artifact' && !c.owner);
+  const value = seat.carry + game.path.reduce((n, c) => n + (c.left || 0), 0);
+  const chance = Math.min(94, 2 + hazards * 7 + value * 3 + (prize ? 26 : 0));
+  return randomInt(100) < chance ? 'B' : 'A';
+}
+function resolveGame(room, time) {
+  const g = room.game;
+  const connected = room.players.some(p => !p.bot && p.online);
+  for (const p of room.players) {
+    const seat = g.seats[p.id];
+    if (g.stage !== 'choosing') break;
+    if (seat.active && !seat.choice &&
+        (p.bot || (connected && !p.online && time - p.seen >= HOST_GRACE))) {
+      choose(g, p.id, botDecision(g, seat));
+    }
+  }
+  if (g.stage === 'choosing') return;
+  if (g.stage === 'roundEnd' || g.stage === 'finished') {
+    if (room.rounds.length < g.round) {
+      const secured = Object.fromEntries(room.players.map(p => {
+        const s = g.seats[p.id];
+        const relics = g.path.filter(c => c.kind === 'artifact' && c.owner === p.id).map(c => c.value);
+        return [p.id, { gems: s.secured, dropped: s.dropped, outcome: s.outcome, relics }];
+      }));
+      room.rounds.push({ round: g.round, hazard: g.result.hazard, turns: g.path.length, secured });
+    }
+  }
+  if (g.stage !== 'finished' && room.nextAt == null) {
+    room.nextAt = time + (g.stage === 'roundEnd' ? 7000 : 3500);
+  }
+}
+function nextRoom(room, time) {
+  advance(room.game);
+  room.ballotId++;
+  room.nextAt = null;
+  resolveGame(room, time);
+}
+function leaveGame(room, me, time) {
+  // A permanent departure preserves the seat and existing distribution.
+  me.bot = me.ready = me.online = me.replacement = true;
+  me.secretHash = null;
+  if (room.hostId === me.id) {
+    const next = room.players.find(p => !p.bot && p.online) || room.players.find(p => !p.bot);
+    if (next) designate(room, next);
+    else room.hostId = null;
+  }
+  if (room.hostId) resolveGame(room, time);
+}
+function act(room, me, body, time) {
   const { action, ready, target, choice, ballotId, delta, active, mode, cards, redraw } = body;
   const lobby = () => check(room.phase === 'lobby', 409, 'STARTED', '请先返回大厅。');
   const table = () => check(room.phase === 'table', 409, 'NOT_STARTED', '请先进入桌面。');
   const host = () => check(me.id === room.hostId, 403, 'HOST_ONLY', '只有房主可以进行此操作。');
   const player = room.players.find(p => p.id === target);
+  if (room.game) {
+    const g = room.game;
+    if (action === 'leave') return leaveGame(room, me, time);
+    if (action === 'reset') {
+      host();
+      check(ballotId === room.ballotId || (ballotId == null && g.stage === 'finished'), 409, 'STALE_BALLOT', '牌桌已更新，请重新确认。');
+      return reset(room);
+    }
+    check(action === 'vote' || action === 'advance', 409, 'AUTO_GAME', '对局中由服务器自动发牌和结算。');
+    check(ballotId === room.ballotId, 409, 'STALE_BALLOT', '已翻开新牌，请重新选择。');
+    if (action === 'advance') {
+      host();
+      check(room.nextAt != null, 409, 'NOT_READY', '本次选择尚未结束，或已完成五轮探险。');
+      return nextRoom(room, time);
+    }
+    check(g.stage === 'choosing', 409, 'REVEALED', '本次选择已经公开。');
+    check(g.seats[me.id].active, 403, 'INACTIVE', '你已经回营，下轮可继续探险。');
+    check(choice === 'A' || choice === 'B', 400, 'BAD_CHOICE', '请选择继续或撤退。');
+    choose(g, me.id, choice);
+    resolveGame(room, time);
+    return;
+  }
   switch (action) {
     case 'ready':
       lobby();
@@ -275,15 +376,26 @@ function act(room, me, body) {
       host(); lobby();
       room.deck = makeDeck(mode, cards);
       break;
-    case 'start':
+    case 'start': {
       host(); lobby();
-      check(room.players.length >= 2, 409, 'TOO_FEW', '请至少邀请一位伙伴。');
+      const classic = room.deck.mode === 'classic';
+      check(room.players.length >= (classic ? 3 : 2), 409, 'TOO_FEW', classic ? '需要 3～8 位队员，可添加电脑补位。' : '请至少邀请一位伙伴。');
       check(room.players.every(p => p.ready && p.online), 409, 'NOT_READY', '请等待所有玩家在线并准备。');
+      if (classic) {
+        room.game = newGame(room.players);
+        room.phase = 'table';
+        room.ballotId = (room.ballotId || 0) + 1;
+        room.nextAt = null;
+        room.rounds = [];
+        resolveGame(room, time);
+        break;
+      }
       dealFirst(room.deck);
       room.phase = 'table';
       for (const p of room.players) { p.score = 0; p.active = true; }
       newBallot(room);
       break;
+    }
     case 'vote':
       table();
       check(ballotId === room.ballotId, 409, 'STALE_BALLOT', '已进入新一轮，请重新选择。');
@@ -392,7 +504,17 @@ export function createApp({
     if (!room.hostId) rooms.delete(room.code);
     for (const respond of pending.get(room.code) || []) respond();
   }
+  function tickGames() {
+    const time = now();
+    for (const room of rooms.values()) {
+      if (!room.game || room.nextAt == null || room.nextAt > time) continue;
+      if (!room.players.some(p => !p.bot && p.online)) continue;
+      nextRoom(room, time);
+      changed(room);
+    }
+  }
   function sweep() {
+    tickGames();
     const time = now();
     for (const room of rooms.values()) {
       if (time - room.touched >= ROOM_TTL) {
@@ -413,6 +535,12 @@ export function createApp({
         designate(room, next);
         updated = true;
       }
+      if (next && room.game?.stage === 'choosing' && room.players.some(p =>
+          !p.bot && !p.online && time - p.seen >= HOST_GRACE &&
+          room.game.seats[p.id].active && !room.game.seats[p.id].choice)) {
+        resolveGame(room, time);
+        updated = true;
+      }
       if (updated) changed(room);
     }
     for (const [key, state] of limits) if (state.reset <= time) limits.delete(key);
@@ -431,8 +559,8 @@ export function createApp({
     function reply() {
       clear();
       if (!rooms.has(room.code)) return fail(res, missing());
-      if (!room.players.some(p => p.id === id)) return fail(res, loggedOut());
-      json(res, 200, { room: view(room, id) });
+      if (!room.players.some(p => p.id === id && !p.bot)) return fail(res, loggedOut());
+      json(res, 200, { room: view(room, id, now()) });
     }
     const timer = setTimeout(reply, waitMs);
     subscribers.add(reply);
@@ -482,7 +610,7 @@ export function createApp({
     const room = creating
       ? {
           code: allocateCode(), version: 0, hostId: null, phase: 'lobby', players: [], touched: time,
-          deck: body.cards === undefined ? makeDeck('none') : makeDeck('custom', body.cards)
+          deck: body.cards === undefined ? makeDeck(body.mode ?? 'classic') : makeDeck('custom', body.cards)
         }
       : rooms.get(code);
     if (!room || time - room.touched >= ROOM_TTL) throw missing();
@@ -490,9 +618,14 @@ export function createApp({
       const token = randomBytes(32).toString('base64url');
       const member = addPlayer(room, body, token);
       member.seen = room.touched = time;
+      if (creating && body.practice === true && room.deck.mode === 'classic') {
+        act(room, member, { action: 'addBot' }, time);
+        act(room, member, { action: 'addBot' }, time);
+        act(room, member, { action: 'start' }, time);
+      }
       rooms.set(room.code, room);
       changed(room);
-      return json(res, 200, { token, room: view(room, member.id) });
+      return json(res, 200, { token, room: view(room, member.id, time) });
     }
 
     const token = /^Bearer ([\w-]{43})$/i.exec(req.headers.authorization ?? '')?.[1];
@@ -508,17 +641,18 @@ export function createApp({
     }
     if (read) {
       if (searchParams.get('since') === String(room.version)) return poll(room, me.id, res);
-      return json(res, 200, { room: view(room, me.id) });
+      return json(res, 200, { room: view(room, me.id, time) });
     }
-    act(room, me, body);
+    act(room, me, body, time);
     changed(room);
-    return json(res, 200, { room: body.action === 'leave' ? null : view(room, me.id) });
+    return json(res, 200, { room: body.action === 'leave' ? null : view(room, me.id, time) });
   }
   const server = http.createServer({ requestTimeout: 12_000, headersTimeout: 10_000 },
     (req, res) => { handle(req, res).catch(err => fail(res, err)); });
   server.sweep = sweep;
   const timer = setInterval(sweep, 2_000).unref();
-  server.on('close', () => { clearInterval(timer); save(); });
+  const gameTimer = setInterval(tickGames, 200).unref();
+  server.on('close', () => { clearInterval(timer); clearInterval(gameTimer); save(); });
   return server;
 }
 

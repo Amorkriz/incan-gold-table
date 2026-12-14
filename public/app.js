@@ -1,4 +1,5 @@
-import { board, hasDeck, deckSummary, editDeck, openHistory, readCards, zoomCard } from './deck.js';
+import { board, hasDeck, deckSummary, editDeck, openHistory, zoomCard } from './deck.js';
+import { guide, classicSummary, catalog, enlarged, trail, journal, expedition } from './expedition.js';
 import { icon as i } from './icons.js';
 const $ = id => document.getElementById(id);
 const app = $('app'), modal = $('modal');
@@ -39,16 +40,7 @@ function paintSound() {
 paintSound();
 $('help').innerHTML=i('help');
 $('sound').onclick=()=>{ sound=!sound;set('sound',sound?'on':'off');paintSound();beep();toast(sound?'音效已开启':'已静音') };
-$('help').onclick=()=>show('使用说明',`<div class="guide">
-  <p>非官方联机助手。导入自己的牌组即可在线发牌。由玩家判断牌面效果，房主可一键平分或单独记分。</p>
-  <h3>01　集合</h3><p>一人创建房间，其他人扫码或通过链接加入。房间号仅与伙伴分享。电脑伙伴会随机选择，适合测试。</p>
-  <h3>02　线上发牌</h3><p>房主点「设置牌组」，粘贴牌名或导入文本文件。勾选「设为本机新房间的默认牌组」，下次建房会自动载入。开桌时自动发第一张，之后每回合从剩余牌里随机发一张，所有人看到的牌相同。</p>
-  <h3>03　同时亮牌</h3><p>选好「继续」或「撤退」，所有参与者都选好后同时公开。揭晓前可改选。</p>
-  <p>有牌组时，开桌默认开启「自动发牌」。房主页面保持在前台、没有弹窗且有真人参与时，亮牌 5 秒后发下一张。房主也可关闭开关，手动点「下一回合」。发完后需重新洗牌。</p>
-  <h3>04　记分和参与</h3><p>房主可点「平分记分」，填入总额并选人，确认后每人获得相同整数分，余数不计入。点玩家可单独记分或暂停其参与。全桌能查看得分汇总。正在暗选时名单调整立即生效，亮牌后调整则下次生效。返回大厅会清空分数。</p>
-  <p>刷新页面可重连。所有人断线两小时后，房间自动清理。</p>
-  <a href="https://zh.boardgamearena.com/gamepanel?game=incangold" target="_blank" rel="noopener noreferrer">在 Board Game Arena 在线游玩 ↗</a>
-  <a href="https://github.com/Amorkriz/incan-gold-table" target="_blank" rel="noopener noreferrer">查看开源代码 ↗</a></div>`);
+$('help').onclick=()=>show('怎么玩',guide());
 function toast(message) {
   if(modal.open){let n=modal.querySelector(".dialogNotice"); if(!n){n=document.createElement("p");n.className="dialogNotice";n.setAttribute("role","status");modal.append(n)}n.textContent=message;return}
   clearTimeout(toastTimer);$('toast').textContent=message;
@@ -69,19 +61,13 @@ function waiting(status) {
   $('status').hidden=!status;
   $('status').textContent=status?'网络中断，正在重连…':'';
 }
-function defaultCards() {
-  if(get('defaultDeck')==='yes'){
-    try{return readCards(get('savedDeck')||'')}catch{return undefined}
-  }
-}
 function landing() {
-  const cards=defaultCards();
   document.body.className='entry';
   app.innerHTML=`<section class="paper home">
     <img class="sun" src="sun.svg" alt="">
     <div class="eyebrow">INCAN GOLD</div>
     <h1>印加宝藏</h1>
-    <div class="sub">线上发牌 · 联机助手</div>
+    <div class="sub">五轮探险 · 满载而归</div>
     <div class="identity">
       <button class="pick" data-do="avatar" aria-label="更换头像">${avatarImg(avatar)}<span>${i('pen',12)}</span></button>
       <div class="nick"><label for="nick">探险者昵称</label>
@@ -92,8 +78,8 @@ function landing() {
     <button class="btn amber" data-do="create">${i('plus',24)} 创建房间</button>
     <button class="btn green" data-do="join">${i('enter',23)} 加入房间</button>
     </div>
-    ${cards?`<div class="savedHint">默认牌组 · ${cards.length} 张<button data-do="forgetDeck" class="link">清除</button></div>`:''}
-    <button class="footlink" data-do="help">${i('group',17)} 2–8 人 <span>·</span> 随机发牌 ${i('help',15)}</button>
+    <div class="entryLinks"><button class="footlink" data-do="practice">${i('bot',18)} 单人试玩</button>
+    <button class="footlink" data-do="help">${i('group',17)} 3–8 人 · 规则 ${i('help',15)}</button></div>
   </section>`;
   $('nick').oninput=e=>nickname=e.target.value;
   $('nick').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)e.target.blur()};
@@ -127,15 +113,13 @@ async function api(path, body, signal) {
   if(!response.ok)throw Object.assign(new Error(data.error||'请求失败'),{status:response.status});
   return data;
 }
-async function enter(type,number,name) {
+async function enter(type,number,name,practice=false) {
   if(busy)return;
   name=name.trim();
   if(!name){toast('请先输入昵称');$(type==='create'?'nick':'joinNick').focus();return}
   busy=true;
   try {
-    const cards=type==='create'?defaultCards():undefined;
-    const result=await api(type,{name,avatar,code:number,cards});
-    if(type==='create'&&get('defaultDeck')==='yes'&&!cards)toast('默认牌组无法读取，请重新设置');
+    const result=await api(type,{name,avatar,code:number,practice});
     modal.close();
     nickname=name;token=result.token;code=result.room.code;
     set('code',code);set('ticket-'+code,token);set('nickname',name);set('avatar',String(avatar));
@@ -151,9 +135,17 @@ function update(next) {
   if(prev && (prev.phase!==room.phase || prev.hostId!==room.hostId))modal.close();
   if(prev && (prev.players.length<room.players.length || (room.ballot?.revealed&&!prev.ballot?.revealed)))beep(true);
   if(prev?.hostId && prev.hostId!==room.hostId && isHost())toast('你已成为房主');
-  if(!isHost()||room.phase!=='table'||!hasDeck(room.deck))autoDeal=false;
+  if(room.game||!isHost()||room.phase!=='table'||!hasDeck(room.deck))autoDeal=false;
   else if(prev && (prev.phase==='lobby'||!hasDeck(prev.deck)))autoDeal=true;
   if(modal.open && $('standings'))$('standings').innerHTML=ranking();
+  if(room.game){
+    const fresh=room.ballot.id!==prev?.ballot?.id || !prev?.game;
+    if(modal.open && (fresh || room.game.stage!==prev?.game?.stage) &&
+      (modal.querySelector('.largeQuest,.gameTrail,.collection') || $('confirm')?.dataset.action==='reset'))modal.close();
+    render();
+    if(fresh)document.querySelector('.focusCard')?.classList.add('dealt');
+    return;
+  }
   const fresh=room.phase==='table' && (!prev?.ballot || room.deck?.history.length!==prev.deck?.history.length ||
     (room.ballot.id!==prev.ballot.id && prev.ballot.revealed));
   if(fresh && ($('historyList') || modal.querySelector('.largeCard')) && modal.open)modal.close();
@@ -227,16 +219,18 @@ function roomTitle() {
     <button class="bare" data-do="leave" aria-label="离开房间">${i('exit')}</button></div>`;
 }
 function lobby() {
-  const n=room.players.length, me=seat(room.me), ok=n>=2&&room.players.every(p=>p.online&&p.ready);
+  const classic=room.deck.mode==='classic';
+  const n=room.players.length, me=seat(room.me), ok=n>=(classic?3:2)&&room.players.every(p=>p.online&&p.ready);
   return `<section class="paper box lobby">${roomTitle()}
-    ${deckSummary(room.deck,isHost())}
+    ${classic?classicSummary():deckSummary(room.deck,isHost())}
+    ${!classic&&isHost()?'<button class="link" data-do="classic">使用新版 35 张探险牌</button>':''}
     <div class="row sectiontitle"><h2>探险小队 <small>${n} / 8</small></h2>
       ${isHost()&&n<8?`<button class="link" data-do="addBot">${i('bot',18)} 添加电脑</button>`:''}</div>
     <div class="members">${room.players.map(p=>member(p,false)).join('')}</div>
     ${n===1?`<button class="empty" data-do="invite">${i('plus')} 扫码或分享链接，邀请伙伴入座</button>`:''}
     <div class="actionBar">
-      <div class="hint">${isHost()?(n<2?'等待伙伴加入，也可添加电脑试用':ok?(hasDeck(room.deck)?'全员就绪，开桌时自动发第一张':'全员就绪，可开桌暗选'):'等待其他伙伴准备'):me.ready?'已准备，等待房主开桌':'准备好后，房主就能开桌'}</div>
-      ${isHost()?`<button class="btn amber" data-do="start" ${ok?'':'disabled'}>${i('compass')} ${hasDeck(room.deck)?'开桌发牌':'开桌 · 仅暗选'}</button>`:
+      <div class="hint">${isHost()?(classic&&n<3?'还差 '+(3-n)+' 人，可邀请伙伴或添加电脑':n<2?'等待伙伴加入，也可添加电脑试用':ok?(classic?'全员就绪，首轮加入 5 分神器':hasDeck(room.deck)?'全员就绪，开桌时自动发第一张':'全员就绪，可开桌暗选'):'等待其他伙伴准备'):me.ready?'已准备，等待房主开桌':'准备好后，房主就能开桌'}</div>
+      ${isHost()?`<button class="btn amber" data-do="start" ${ok?'':'disabled'}>${i('compass')} ${classic?'开始探险':hasDeck(room.deck)?'开桌发牌':'开桌 · 仅暗选'}</button>`:
         `<button class="btn ${me.ready?'green':'amber'}" data-do="ready">${i('check')} ${me.ready?'取消准备':'我准备好了'}</button>`}
     </div></section>`;
 }
@@ -302,9 +296,20 @@ function updateClock(){
 }
 modal.addEventListener('close',updateClock);
 document.addEventListener('visibilitychange',updateClock);
+let gameTime=0;
+function paintClock() {
+  if(!$('gameClock')||!room?.game)return;
+  const n=Math.max(0,Math.ceil((gameTime-performance.now())/1000));
+  $('gameClock').textContent=n?n+' 秒后'+(room.game.stage==='roundEnd'?'进入下一轮':'翻下一张'):'发牌中…';
+}
+setInterval(paintClock,250);
 function render() {
-  document.body.className=room.phase==='table'?'playing':'inroom';
-  app.innerHTML=room.phase==='table'?table():lobby();
+  document.body.className=room.game?'playing exploring':room.phase==='table'?'playing':'inroom';
+  if(room.game){
+    gameTime=performance.now()+(room.game.msLeft||0);
+    app.innerHTML=expedition(room);
+    paintClock();
+  }else app.innerHTML=room.phase==='table'?table():lobby();
   updateClock();
 }
 function manage(id) {
@@ -383,6 +388,7 @@ function split() {
 
 function confirmAction(title,desc,label,actionName,params={}) {
   show(title,`<p class="explain">${desc}</p><button class="btn green" id="confirm">${label}</button>`);
+  $('confirm').dataset.action=actionName;
   $('confirm').onclick=()=>action(actionName,params);
 }
 async function inviteDialog() {
@@ -397,12 +403,13 @@ async function inviteDialog() {
 }
 const events={
   deck:()=>editDeck(room,{show,toast,action,get,set}),
-  history:()=>openHistory(room.deck,show),
-  zoom:()=>zoomCard(room.deck,show),
-  forgetDeck:()=>{
-    show('清除默认牌组？','<p class="explain">这会删除此浏览器保存的牌名列表。已创建的房间不受影响。</p><button class="btn green" id="forget">确认清除</button>');
-    $('forget').onclick=()=>{set('savedDeck',null);set('defaultDeck',null);modal.close();landing()};
-  },
+  history:()=>room.game?show('第 '+room.game.round+' 轮路径',trail(room)):openHistory(room.deck,show),
+  catalog:()=>show('35 张探险牌',catalog(room)),
+  journal:()=>show('我的帐篷',journal(room)),
+  practice:()=>enter('create',null,nickname,true),
+  advance:()=>action('advance',{ballotId:room.ballot.id}),
+  classic:()=>action('setDeck',{mode:'classic'}),
+  zoom:()=>room.game?show('本次翻牌',enlarged(room)):zoomCard(room.deck,show),
   split,standings:()=>show('得分汇总',`<div id="standings">${ranking()}</div>`),
   auto:()=>{autoDeal=!autoDeal;render();toast(autoDeal?'亮牌 5 秒后自动发下一张':'已切换为房主手动推进')},
 
@@ -411,18 +418,19 @@ const events={
   help:()=>$('help').click(),close:()=>modal.close(),
   avatar:()=>show('选择头像',`<div class="avatars">${animals.map((a,n)=>`<button class="pick ${n===avatar?'selected':''}" data-do="pick" data-id="${n}">${avatarImg(n)}</button>`).join('')}</div>`),
   pick:id=>{avatar=+id;set('avatar',id);modal.close();landing()},
-  leave:()=>confirmAction('离开房间？','主动离开将释放你的座位和当前分数。','确认离开','leave'),
+  leave:()=>confirmAction('离开房间？',room.game&&room.game.stage!=='finished'?
+    (room.players.filter(p=>!p.bot).length===1?'你是最后一位真人，离开后本局将结束。':'电脑会接替你完成本局，离开后无法重回原座位。'):'离开后将释放你的座位。','确认离开','leave'),
   ready:()=>action('ready',{ready:!seat(room.me).ready}),
   start:()=>action('start'), addBot:()=>action('addBot'), manage,invite:inviteDialog,
   kick:id=>confirmAction('移出房间？',`将 ${esc(seat(id)?.name)} 从小队移出。`,'确认移出','kick',{target:id}),
   transfer:id=>confirmAction('转交房主？',`将由 ${esc(seat(id)?.name)} 管理本房间。`,'确认转交','transfer',{target:id}),
   vote:choice=>action('vote',{choice,ballotId:room.ballot.id}),
-  reset:()=>confirmAction('返回大厅？','所有人的得分将清零，房间和座位保留。','清分并返回','reset'),
+  reset:()=>confirmAction(room.game&&room.game.stage!=='finished'?'提前结束本局？':'返回大厅？','本局记录将清空，留在房间的队员可以再次开局。','确认返回','reset',{ballotId:room.ballot.id}),
   next:()=>room.ballot.revealed?action('newBallot',{ballotId:room.ballot.id}):confirmAction('重新选择？','本次选择将作废，当前牌和分数保留。','重新选择','newBallot',{ballotId:room.ballot.id,redraw:false}),
   participate:id=>seat(id)?action('participate',{target:id,active:!seat(id).active}):modal.close(),
   minus:()=>$('total').value=Math.max(0,(Number($('total').value)||0)-1),
   plus:()=>$('total').value=Math.min(99999,(Number($('total').value)||0)+1),
-  share:async()=>{try{await navigator.share({title:'印加宝藏 · 联机助手',text:'一起来玩，房间号 '+code,url:url()})}catch{}},
+  share:async()=>{try{await navigator.share({title:'印加宝藏 · 五轮探险',text:'一起来玩，房间号 '+code,url:url()})}catch{}},
   copy:async()=>{try{await navigator.clipboard.writeText(url());toast('邀请链接已复制')}catch{
     show('长按复制链接',`<input id="copyText" readonly value="${esc(url())}">`);$('copyText').select()
   }}

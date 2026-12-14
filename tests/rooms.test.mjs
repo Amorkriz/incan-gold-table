@@ -46,7 +46,9 @@ async function serve(t, options = {}) {
 
   return {
     server, base, stop, api,
-    create: (name = '阿云') => api('create', { name }),
+    // Earlier assisted tables still work for restored sessions.
+    create: (name = '阿云') => api('create', { name, mode: 'none' }),
+    classic: (name = '阿云') => api('create', { name }),
     enter: (code, name, status) => api('join', { code, name }, null, status),
     act: ({ room: { code }, token }, action, fields = {}, status) =>
       api('action', { code, action, ...fields }, token, status),
@@ -626,4 +628,245 @@ test('旧数字牌在大厅中撤下，已开桌可继续至返回大厅，其�
   assert.deepEqual((await second.act(a, 'reset')).room.deck, none.room.deck);
   await second.act(a, 'setDeck', { mode: 'numbers' }, 400);
   await second.stop();
+});
+
+async function classicTrio(t, options = {}) {
+  const s = await serve(t, { now: () => 100_000, ...options });
+  const a = await s.classic();
+  const b = await s.enter(a.room.code, '青石');
+  const c = await s.enter(a.room.code, '白露');
+  for (const who of [b, c]) await s.act(who, 'ready', { ready: true });
+  const { room } = await s.act(a, 'start');
+  return { ...s, a, b, c, room };
+}
+
+test('默认探险房展示完整牌组，三至八人开局，只公开当轮首张', async t => {
+  const { classic, act, enter } = await serve(t);
+  const a = await classic();
+  assert.equal(a.room.deck.mode, 'classic');
+  assert.equal(a.room.deck.total, 35);
+  assert.equal(a.room.deck.treasures.length, 15);
+  assert.equal(a.room.deck.hazards.length, 5);
+  assert.deepEqual(a.room.deck.artifacts, [5, 7, 8, 10, 12]);
+  await act(a, 'start', {}, 409);
+  await act(a, 'addBot');
+  await act(a, 'start', {}, 409);
+  for (let i = 0; i < 6; i++) await act(a, 'addBot');
+  await enter(a.room.code, '第九人', 409);
+  const { room } = await act(a, 'start');
+  const { game } = room;
+  assert.equal(room.players.length, 8);
+  assert.equal(game.stage, 'choosing');
+  assert.equal(game.round, 1);
+  assert.equal(game.turn, 1);
+  assert.equal(game.path.length, 1);
+  assert.equal(game.total, 31);
+  assert.equal(game.remaining, 30);
+  assert.equal(game.msLeft, null);
+  assert.ok(!('order' in room.deck) && !('deck' in game));
+  for (const p of room.players) {
+    assert.equal(game.seats[p.id].voted, p.bot);
+    assert.equal(game.seats[p.id].choice, null);
+    assert.equal(game.seats[p.id].bank, p.bot ? null : 0);
+    assert.ok(!('choice' in p || 'score' in p || 'secretHash' in p));
+  }
+  for (const action of ['score', 'shuffle', 'splitScore', 'participate', 'newBallot']) {
+    assert.equal((await act(a, action, {}, 409)).reason, 'AUTO_GAME');
+  }
+});
+
+test('投票保密与改选、版本递增、房主手动推进及跨轮旧请求拦截', async t => {
+  const { a, b, c, act, room, poll } = await classicTrio(t);
+  const ballotId = room.ballot.id;
+  const id = a.room.me;
+  await act(a, 'advance', { ballotId }, 409);
+  await act(a, 'vote', { ballotId, choice: 'X' }, 400);
+  const own = await act(a, 'vote', { ballotId, choice: 'A' });
+  assert.equal(own.room.ballot.mine, 'A');
+  const edited = await act(a, 'vote', { ballotId, choice: 'B' });
+  assert.ok(edited.room.version > own.room.version);
+  const guest = (await poll(b)).room;
+  assert.equal(guest.ballot.mine, null);
+  assert.equal(guest.game.seats[id].voted, true);
+  assert.equal(guest.game.seats[id].choice, null);
+  assert.equal(guest.game.seats[id].bank, null);
+  assert.equal(guest.game.seats[id].score, null);
+  assert.equal(guest.game.result, null);
+  await act(b, 'vote', { ballotId, choice: 'B' });
+  const end = await act(c, 'vote', { ballotId, choice: 'B' });
+  assert.equal(end.room.game.stage, 'roundEnd');
+  assert.equal(end.room.game.msLeft, 7000);
+  assert.ok(Object.values(end.room.game.seats).every(p => p.choice === 'B'));
+  assert.equal(end.room.game.seats[id].bank, null);
+  await act(b, 'advance', { ballotId }, 403);
+  await act(b, 'vote', { ballotId, choice: 'A' }, 409);
+  const next = await act(a, 'advance', { ballotId });
+  assert.equal(next.room.game.round, 2);
+  assert.equal(next.room.game.stage, 'choosing');
+  assert.equal(next.room.game.turn, 2);
+  assert.notEqual(next.room.ballot.id, ballotId);
+  assert.equal(next.room.ballot.mine, null);
+  assert.ok(next.room.version > end.room.version);
+  for (const action of ['vote', 'advance', 'reset']) {
+    const stale = await act(a, action, { ballotId, choice: 'B' }, 409);
+    assert.equal(stale.reason, 'STALE_BALLOT');
+  }
+  assert.equal((await poll(c)).room.version, next.room.version);
+});
+
+test('服务端按时推进，读档恢复暗选，已回营者不能跟进投票，轮次记录按身份返回', async t => {
+  let clock = 200_000;
+  const options = { dataDir: await temp(t), now: () => clock };
+  const first = await classicTrio(t, options);
+  const { a, b, c } = first;
+  const ballotId = first.room.ballot.id;
+  await first.act(a, 'vote', { ballotId, choice: 'B' });
+  await first.stop();
+  // Move a real treasure to the next draw in this fixture so a random repeated
+  // hazard cannot terminate this round before we exercise a second decision.
+  const path = join(options.dataDir, 'rooms.snapshot');
+  const stored = JSON.parse(await readFile(path, 'utf8'));
+  const { deck } = stored.rooms[0].game;
+  const gemIndex = deck.findIndex(card => card.kind === 'treasure' && card.value === 11);
+  assert.ok(gemIndex >= 0);
+  deck.push(...deck.splice(gemIndex, 1));
+  await writeFile(path, JSON.stringify(stored));
+  const { act, poll, server, stop } = await serve(t, options);
+  const rejoined = (await poll(a)).room;
+  assert.deepEqual(rejoined.game.path, first.room.game.path);
+  assert.equal(rejoined.ballot.mine, 'B');
+  assert.equal((await poll(b)).room.game.seats[a.room.me].choice, null);
+  await act(b, 'vote', { ballotId, choice: 'A' });
+  const revealed = await act(c, 'vote', { ballotId, choice: 'A' });
+  assert.equal(revealed.room.game.stage, 'revealed');
+  assert.equal(revealed.room.game.msLeft, 3500);
+  clock += 3499;
+  server.sweep();
+  assert.equal((await poll(c)).room.game.msLeft, 1);
+  clock++;
+  server.sweep();
+  const second = (await poll(a)).room;
+  assert.equal(second.game.turn, 2);
+  assert.equal(second.game.path[1].share, 5);
+  assert.equal(second.game.path[1].left, 1);
+  assert.equal(second.game.seats[a.room.me].active, false);
+  const args = { ballotId: second.ballot.id, choice: 'B' };
+  assert.equal((await act(a, 'vote', args, 403)).reason, 'INACTIVE');
+  await act(b, 'vote', args);
+  const end = await act(c, 'vote', args);
+  assert.equal(end.room.game.stage, 'roundEnd');
+  for (const who of [a, b, c]) {
+    const { room } = await poll(who);
+    const report = room.game.rounds[0];
+    assert.equal(report.gems, room.game.seats[who.room.me].secured);
+    assert.deepEqual(report.relics, room.game.seats[who.room.me].artifacts);
+    assert.equal(report.turns, 2);
+    assert.ok(!('secured' in report));
+  }
+  clock += 6999;
+  server.sweep();
+  assert.equal((await poll(c)).room.game.msLeft, 1);
+  clock++;
+  server.sweep();
+  const next = (await poll(c)).room;
+  assert.equal(next.game.round, 2);
+  assert.equal(next.game.turn, 3);
+  assert.ok(Object.values(next.game.seats).every(p => p.active && !p.voted));
+  await stop();
+});
+
+test('主动离席由电脑保留原座位，密钥失效，返回大厅移除替补', async t => {
+  const { a, b, c, act, poll, room } = await classicTrio(t);
+  const ballotId = room.ballot.id;
+  await act(b, 'vote', { ballotId, choice: 'A' });
+  await act(a, 'leave');
+  await poll(a, null, 401);
+  const next = (await poll(b)).room;
+  assert.equal(next.hostId, b.room.me);
+  assert.equal(next.players.length, 3);
+  assert.ok(next.players.find(p => p.id === a.room.me).bot);
+  assert.equal(next.game.seats[a.room.me].voted, true);
+  assert.equal(next.game.seats[a.room.me].choice, null);
+  const settled = await act(c, 'vote', { ballotId, choice: 'A' });
+  assert.equal(settled.room.game.stage, 'revealed');
+  const reset = await act(b, 'reset', { ballotId });
+  assert.equal(reset.room.phase, 'lobby');
+  assert.deepEqual(reset.room.players.map(p => p.id), [b.room.me, c.room.me]);
+});
+
+test('掉线宽限期结束才自动代选，原密钥仍可恢复真人座位', async t => {
+  let clock = 300_000;
+  const { a, b, c, act, poll, server, room } = await classicTrio(t, { now: () => clock });
+  const ballotId = room.ballot.id;
+  await act(b, 'vote', { ballotId, choice: 'A' });
+  for (const delta of [30000, 30000, 29999]) {
+    clock += delta;
+    await poll(b);
+    await poll(c);
+    server.sweep();
+  }
+  const pending = (await poll(b)).room;
+  assert.equal(pending.players[0].online, false);
+  assert.equal(pending.game.seats[a.room.me].voted, false);
+  assert.equal(pending.hostId, a.room.me);
+  clock++;
+  server.sweep();
+  const next = (await poll(b)).room;
+  assert.equal(next.hostId, b.room.me);
+  assert.equal(next.game.seats[a.room.me].voted, true);
+  assert.equal(next.game.seats[a.room.me].choice, null);
+  const restored = (await poll(a)).room;
+  assert.equal(restored.players[0].bot, false);
+  assert.equal(restored.players[0].online, true);
+  assert.ok(['A', 'B'].includes(restored.ballot.mine));
+  await act(a, 'vote', { ballotId, choice: 'B' });
+  const done = await act(c, 'vote', { ballotId, choice: 'B' });
+  assert.equal(done.room.game.seats[a.room.me].choice, 'B');
+});
+
+test('五次全员同退后公开总分和并列胜者，不多翻一张牌', async t => {
+  const { a, b, c, act, poll, room } = await classicTrio(t);
+  let current = room, points = 0;
+  for (let round = 1; round <= 5; round++) {
+    const ballotId = current.ballot.id;
+    assert.equal(current.game.round, round);
+    assert.equal(current.game.path.length, 1);
+    points += current.game.path[0].share || 0;
+    for (const who of [a, b, c]) current = (await act(who, 'vote', { ballotId, choice: 'B' })).room;
+    assert.equal(current.game.rounds.length, round);
+    assert.equal(current.game.stage, round < 5 ? 'roundEnd' : 'finished');
+    if (round < 5) current = (await act(a, 'advance', { ballotId })).room;
+  }
+  assert.equal(current.game.turn, 5);
+  assert.equal(current.game.msLeft, null);
+  assert.deepEqual(current.game.winners, [a.room.me, b.room.me, c.room.me]);
+  for (const p of Object.values(current.game.seats)) {
+    assert.equal(p.score, points);
+    assert.equal(p.bank, points);
+    assert.deepEqual(p.artifacts, []);
+  }
+  assert.deepEqual((await poll(a)).room.game.winners, current.game.winners);
+  await act(a, 'advance', { ballotId: current.ballot.id }, 409);
+  const lobby = (await act(a, 'reset')).room;
+  assert.equal(lobby.phase, 'lobby');
+  assert.ok(!lobby.game);
+});
+
+test('首页一键试玩直接发牌，真人加两位电脑，回大厅可再开一局', async t => {
+  const { api, act, poll }=await serve(t);
+  const host=await api('create',{name:'松露',practice:true});
+  const { players, game, ballot }=host.room;
+  assert.equal(players.length,3);
+  assert.equal(game.total,31);
+  assert.equal(game.path.length,1);
+  for (const p of players.filter(p=>p.bot)){
+    assert.ok(game.seats[p.id].voted);
+    assert.equal(game.seats[p.id].choice,null);
+  }
+  await act(host,'reset',{ballotId:ballot.id});
+  const next=await act(host,'start');
+  assert.notEqual(next.room.ballot.id,ballot.id);
+  await act(host,'vote',{choice:'A',ballotId:ballot.id},409);
+  await act(host,'leave');
+  await poll(host,null,404);
 });

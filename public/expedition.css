@@ -1,0 +1,270 @@
+/* Expedition lobby */
+.entryLinks{display:flex;gap:18px;align-items:center;justify-content:center}
+.entryLinks button:first-child{font-weight:700;color:var(--jade)}
+.classicSet{gap:14px;padding:14px;background:linear-gradient(115deg,#134b43,#1c695c);border-color:#184438;color:#fff6d8;box-shadow:inset 0 0 0 3px #175245,inset 0 0 0 4px #d1b273}
+.classicSet .change{color:#ffdc94}
+.classicSet small{color:#d8efe3}
+.miniFan{position:relative;display:block;width:67px;height:51px;flex-shrink:0}
+.miniFan img{position:absolute;object-fit:contain;background:#fff6d9;border:2px solid #278690;padding:2px;border-radius:5px;width:35px;height:45px;left:0;top:4px;transform:rotate(-15deg)}
+.miniFan img:nth-child(2){left:32px;border-color:#cb4f35;transform:rotate(15deg)}
+.miniFan img:nth-child(3){left:16px;top:0;border-color:#e6a324;transform:none}
+.gameGuide .explainArt{display:flex;align-items:center;gap:12px}
+.explainArt img{width:48px;height:42px}
+.collection p,.gameGuide p{font-size:14px;line-height:1.65;color:#575441}
+.collection h3{font-size:17px;margin:18px 0 9px}
+.collection h3 small{margin-left:6px}
+.collection .values,.artGrid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}
+.collection .values span{display:flex;gap:1px;align-items:center;justify-content:center;background:#daf0ed;border:1px solid #9fc4bc;border-radius:7px;min-height:33px;font-size:15px;font-weight:700}
+.values img{width:26px;height:23px}
+.artGrid{margin-bottom:12px}
+.artGrid span{padding:6px 0;background:#f9eac5;border-radius:7px;display:grid;justify-items:center;align-content:start;line-height:1.6}
+.artGrid img{display:block;width:90%;aspect-ratio:1.2}
+.artGrid b,.artGrid small{font-size:12px}
+.journalRow{display:flex;justify-content:space-between;gap:10px;align-items:center;font-size:14px;border-top:1px solid var(--rule);padding:14px 0}
+.journalRow b{flex:none}
+.journalRow span{text-align:right}
+.gameTrail li{gap:8px;font-size:14px;padding-inline:4px}
+.gameTrail li span{max-width:48%;text-align:right;overflow-wrap:anywhere}
+.gameTrail img{width:38px;height:32px}
+#modal:has(.collection){width:min(440px,calc(100% - 24px))}
+/* The five temples */
+.expedition{width:min(1010px,100%);padding:20px 32px 42px}
+.expedition .roomhead{padding-bottom:10px;gap:24px}
+.expedition .roomhead strong{font-size:26px}
+.gameGrid{display:grid;grid-template-columns:1.26fr 1fr;gap:34px;align-items:center}
+.gameGrid>*{min-width:0}
+.roundBar,.relicTrack,.relicTrack span{display:flex;align-items:center}
+.roundBar{justify-content:space-between;gap:6px;padding:10px 0}
+.roundBar strong{white-space:nowrap;font-size:18px}
+.relicTrack{gap:5px;min-height:44px}
+.relicTrack span{min-height:34px;background:#f2e6c8;font:bold 16px Georgia,serif;border:1px solid #dcc393;border-radius:9px;padding:2px 8px 2px 4px;color:#715d41}
+.relicTrack img{width:29px;height:25px}
+.relicTrack .current{background:#ffe5a0;border-color:#a95a1b;box-shadow:0 2px 0 #a96331;color:#6b360c}
+.relicTrack .past{filter:grayscale(.8);opacity:.63}
+.abortGame{min-height:44px;padding:0 6px;display:flex;margin:10px auto -9px;color:#83694c;font-size:13px}
+/* Public reveal and visible hazards */
+.vault{display:flex;flex-direction:column;align-items:stretch;padding:20px 18px 12px;margin-bottom:0;background:radial-gradient(ellipse at 46% 20%,#348774,#14554a 52%,#0e3c39 100%)}
+.vault.disaster{background:radial-gradient(ellipse at 38% 20%,#ae503b,#733029 65%,#491b1b)}
+.displayRow{display:grid;grid-template-columns:1fr 1.15fr 1fr;gap:5%;align-items:center;justify-items:center}
+.stackSpot,.onPath{display:flex;flex-direction:column;align-items:center;color:#fff0cc}
+.stackSpot{gap:14px;font-size:14px;line-height:1.3;min-width:60px}
+.stackSpot img{width:80px;aspect-ratio:3/4;transform:rotate(-8deg);filter:drop-shadow(0 1px 0 #ae803d) drop-shadow(1px 2px 0 #f0d08f) drop-shadow(1px 2px 0 #3c6549) drop-shadow(1px 2px 0 #e5bf7e) drop-shadow(0 6px 4px #01272299)}
+.onPath{width:100%;gap:3px}
+.onPath>small{color:#e4f2df;font-size:13px;white-space:nowrap}
+.onPath>strong{display:flex;align-items:center;gap:3px;font:bold 29px Georgia,serif;margin-bottom:8px;color:#fff0bb;line-height:1.15}
+.onPath>strong img{width:38px;height:32px}
+.onPath>b{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:3px;font-size:14px;min-height:24px}
+.onPath>b span{display:flex;align-items:center}
+.onPath>b img{width:23px;height:19px}
+.focusCard,.largeQuest{container-type:inline-size;width:100%;display:block;max-width:157px;border-radius:10px}
+.focusCard{cursor:zoom-in}
+.largeQuest{margin:auto;max-width:min(245px,40dvh,90%)}
+.cardExplain{text-align:center;color:var(--ink);margin:22px 0 0}
+.questCard{--edgeColor:#17808c;--tint:#bef5f2;--shade:#0e525b;position:relative;isolation:isolate;display:flex;flex-direction:column;align-items:center;justify-content:center;width:100%;aspect-ratio:3/4;border-radius:9cqw;
+  border:3.3cqw solid var(--edgeColor);background:linear-gradient(158deg,#fff8df 3%,#fffbed 48%,var(--tint));box-shadow:inset 0 0 0 1.4cqw #ffedc1,0 0 0 1px #ffda89,0 4px 0 var(--shade),0 7px 10px #01211aaa;overflow:hidden;color:var(--shade)}
+.questCard.artifact{--edgeColor:#e3a12a;--tint:#ffe398;--shade:#81501f}
+.questCard.hazard{--edgeColor:#cc543c;--tint:#f7c1a4;--shade:#862d20}
+.questCard.treasure>b{font-size:13cqw}
+.questCard:before{content:"";position:absolute;left:8%;right:8%;top:15%;aspect-ratio:1;z-index:-1;border:1px solid #d6a45e77;border-radius:50%;background:repeating-conic-gradient(from 12deg,#e1ad601f 0deg 10deg,transparent 10deg 20deg)}
+.questCard:after{content:"";position:absolute;bottom:1%;height:5cqw;width:100%;background:url(woven.svg) center/auto 100%;opacity:.75}
+.questCard img{width:82cqw;height:68cqw;object-fit:contain;filter:drop-shadow(0 2cqw 1cqw #38190822);margin-top:7cqw}
+.questCorner,.questType{position:absolute;font-weight:700}
+.questCorner{top:0;left:0;display:grid;place-items:center;border-radius:0 0 11cqw 0;padding:0 3cqw 3cqw 0;min-width:26cqw;height:26cqw;background:var(--edgeColor);font:bold 19cqw/1 Georgia;color:#fffdf3}
+.artifact .questCorner{color:#4b2c12}
+.questType{right:7cqw;top:5cqw;font-size:12cqw;letter-spacing:.12em}
+.questCard>b{position:absolute;bottom:10cqw;font-size:14cqw;letter-spacing:.005em;line-height:1.2}
+.drawNews{margin:16px 0 11px;min-height:22px;text-align:center;line-height:1.55;font-size:15px;font-weight:600;overflow-wrap:anywhere}
+.dangers{display:grid;grid-template-columns:repeat(5,1fr);border-top:1px solid #d0d6a54a;gap:4px;padding-top:9px}
+.dangers>span{display:flex;justify-content:center;flex-direction:column;align-items:center;gap:2px;color:#d1dfcf;border:1px solid transparent;border-radius:10px;padding:3px 0;font-size:12px}
+.dangers img{width:37px;height:31px;object-fit:contain;opacity:.66;filter:saturate(.35)}
+.dangers .seen,.dangers .struck{background:#ffdeb1;color:#853323;border-color:#fdc88d;box-shadow:0 2px 4px #0527214a}
+.dangers .seen img,.dangers .struck img{filter:none;opacity:1}
+.dangers .struck{background:#a7311f;color:#fff2de}
+.tentBar{display:flex;justify-content:space-between;width:100%;gap:8px;border:1px solid #d9c89d;border-radius:12px;background:#f4e8cb;min-height:50px;color:#644621;font-size:14px;padding:6px 14px;margin:12px 0}
+.tentBar span{display:flex;align-items:center;gap:5px}
+.tentBar span b{font:bold 20px Georgia,serif;font-variant-numeric:lining-nums;color:var(--ink)}
+.actionInfo{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:17px;margin-top:14px}
+.actionInfo span{color:var(--muted);font-size:14px}
+.gamePlay .choices{gap:15px;margin:13px 0 5px}
+.gamePlay .choice{min-height:70px;flex-direction:row;font-size:20px}
+.gameFeedback{border-radius:12px;background:#e3ebd5;color:var(--ink);text-align:center;padding:14px;margin-top:15px;min-height:98px;display:flex;flex-direction:column;justify-content:center}
+.gameFeedback h3{font-size:17px;line-height:1.6;overflow-wrap:anywhere}
+.gameFeedback p{font-size:14px;margin-top:3px}
+.gameFeedback button{margin-left:10px;font-size:14px}
+.dangerText{background:#fbe3cc;color:#943e25}
+.teamTitle{margin-bottom:16px}
+.teamTitle h2{font-size:20px}
+.crewRow{padding:11px 10px;display:flex;align-items:center;gap:10px;border-radius:12px;border:1px solid #e7d4ad;background:#fffaf0;margin:6px 0;min-height:64px}
+.crewRow.self{border-color:#9dbbb0;background:#e2edda}
+.crewRow .face,.finalRanks .face{width:39px;height:39px}
+.crewRow .who b,.finalRanks .who b{font-size:16px;line-height:1.45}
+.cargo,.state{font-size:13px;font-weight:600;white-space:nowrap}
+.cargo{color:#7c5226;max-width:43%;text-align:right}
+.cargo div,.cargo div span{display:flex;justify-content:flex-end;align-items:center;flex-wrap:wrap;color:#7d5e2b}
+.cargo img{width:20px;height:18px}
+.state{min-width:57px;border-radius:9px;padding:5px 6px;text-align:center;color:#77603e;background:#f4e8c9}
+.state.safe{color:#116955;background:#d2e9da}
+.state.fled{color:#972c21;background:#fbe0cc}
+.state.returned{background:#156a58;color:#fff5d8}
+/* Final scores */
+.gameResults{text-align:center;margin:18px 0}
+.laurel{color:#683915}
+.laurel svg{margin:auto;color:#a65f1d;fill:#ffd167}
+.laurel h2{font-size:22px;line-height:1.5;margin:5px 0}
+.laurel p{font-size:13px;color:#78624a}
+.finalRanks{margin:14px 0 18px;padding:0}
+.finalRanks li{display:flex;gap:12px;align-items:center;margin-top:6px;padding:8px 11px;text-align:left;background:#fffcf2;border:1px solid #e1c698;border-radius:11px}
+.finalRanks li.winner{border-color:#c38a27;background:linear-gradient(105deg,#ffda7e,#fff2c3)}
+.finalRanks strong{white-space:nowrap}
+.gameResults .link{margin-top:9px;font-size:14px}
+@media(min-width:861px){
+ .exploring main{padding:52px 26px 34px}
+ .exploring header{top:12px;right:14px}
+ .exploring .tool{width:41px;height:41px}
+ .gameGrid{align-items:start}
+ .crew{padding:22px 0 0}
+ .expedition:not(.endGame) .abortGame{margin-left:auto}
+}
+@media(min-width:861px) and (max-height:840px){
+ .vault{padding-block:15px 9px}
+ .focusCard{max-width:125px}
+ .drawNews{margin:11px 0 9px}
+ .stackSpot img{width:66px}
+ .dangers>span{flex-direction:row}
+ .dangers img{width:31px;height:26px}
+ .expedition{padding-top:15px}
+ .expedition .roomhead{padding-bottom:5px}
+ .roundBar{padding-block:5px}
+ .crewRow{min-height:53px;padding:7px 9px}
+ .gamePlay .choice{min-height:62px}
+ .abortGame{margin-top:0}
+}
+@media(max-width:860px){
+ .gameGrid{display:flex;flex-direction:column;gap:0;align-items:stretch}
+ .expedition{padding:14px 19px 35px;width:min(550px,100%)}
+ .expedition .roomhead{padding-bottom:5px;gap:14px}
+ .expedition .roomhead strong{font-size:22px}
+ .expedition .roomhead .link{font-size:13px}
+ .roundBar{padding:4px 0}
+ .roundBar strong{font-size:16px}
+ .relicTrack{gap:3px}
+ .relicTrack span{font-size:14px;min-height:29px;padding:2px 5px 2px 2px;border-radius:8px}
+ .relicTrack img{width:23px;height:19px}
+ .vault{padding:14px 11px 10px}
+ .displayRow{gap:2%;grid-template-columns:1fr 1.3fr 1fr}
+ .focusCard{max-width:118px}
+ .onPath>small{font-size:12px}
+ .onPath>strong{font-size:23px;gap:1px;margin-bottom:4px}
+ .onPath>strong img{width:29px;height:25px}
+ .onPath>b{font-size:12px}
+ .stackSpot{font-size:12px}
+ .stackSpot img{width:54px}
+ .drawNews{font-size:13px;margin:12px 0 7px}
+ .dangers{padding-top:6px;gap:3px}
+ .dangers>span{font-size:11px;padding:3px 0;gap:0}
+ .dangers img{width:29px;height:25px}
+ .tentBar{font-size:13px;gap:2px;margin:9px 0;padding:4px 9px;min-height:44px}
+ .tentBar span{gap:3px}
+ .tentBar span b{font-size:17px}
+ .actionInfo{margin-top:9px;font-size:16px}
+ .actionInfo span{font-size:13px}
+ .gamePlay .choice{font-size:18px;min-height:61px;gap:6px}
+ .gamePlay .choices{margin:10px 0 15px;gap:12px}
+ .gameFeedback{padding:12px 8px 7px;margin:10px 0;min-height:90px}
+ .gameFeedback h3{font-size:15px}
+ .gameFeedback p,.gameFeedback button{font-size:13px}
+ .teamTitle{margin:10px 0 8px}
+ .teamTitle h2{font-size:17px}
+ .crewRow{padding:7px 9px;min-height:52px;gap:8px}
+ .crewRow .face,.finalRanks .face{width:32px;height:32px}
+ .crewRow .who b,.finalRanks .who b{font-size:15px}
+ .crewRow .cargo,.crewRow .state{font-size:12px}
+ .state{min-width:50px}
+ .endGame .gameResults{order:-1;margin:13px 0 0}
+ .endGame .gamePlay{border-top:1px solid var(--rule)}
+ .finalRanks li{gap:9px}
+}
+@media(max-width:379px){
+ .expedition{padding-inline:15px}
+ .expedition .roomhead{gap:7px}
+ .expedition .roomhead small,.roundBar strong small,.tentBar>svg{display:none}
+ .expedition .roomhead strong{font-size:20px}
+ .expedition .roomhead button{gap:4px;font-size:13px}
+ .relicTrack span{padding:1px 3px 1px 1px;font-size:13px}
+ .relicTrack img{width:20px}
+ .onPath>strong{margin:0}
+ .vault{padding-top:12px}
+ .drawNews{font-size:12px}
+ .dangers .struck b{font-size:10px}
+ .gameGuide p,.collection p,.gameTrail li,.gameTrail li span{font-size:12px}
+ .collection .values span{font-size:13px}
+ .collection .values img{width:18px}
+ .collection .artGrid b,.collection .artGrid small{font-size:10px}
+ .gameTrail li{gap:4px}
+ .gameTrail li img{width:28px}
+ .crewRow{gap:6px;padding:8px 6px}
+ .crewRow .face{width:27px;height:27px}
+ .classicSet .miniFan{display:none}
+ .entryLinks{gap:11px}
+ .entryLinks button{gap:4px}
+}
+@media(orientation:landscape) and (min-width:641px) and (max-height:610px){
+ .exploring main{padding:8px 15px 20px calc(68px + env(safe-area-inset-left))}
+ .expedition{width:min(900px,100%);padding:11px 20px 32px}
+ .gameGrid{display:flex;flex-direction:column;gap:5px}
+ .gamePlay{display:grid;grid-template-columns:1fr .94fr;grid-template-rows:auto auto auto auto;gap:3px 18px;width:100%;align-items:center}
+ .gamePlay .vault{grid-column:1;grid-row:1/5;align-self:stretch;justify-content:center}
+ .gamePlay .roundBar,.gamePlay .actionInfo,.gamePlay .tentBar,.gamePlay .choices,.gamePlay .gameFeedback{grid-column:2;margin:0}
+ .gamePlay .gameFeedback{grid-row:3/5}
+ .expedition .roomhead{gap:18px;padding-block:0}
+ .expedition .roomhead strong{font-size:22px}
+ .crew,.gameResults{width:100%}
+ .relicTrack{gap:3px}
+ .relicTrack span{font-size:13px;padding:2px}
+ .relicTrack img{width:21px;height:18px}
+ .roundBar strong{font-size:15px}
+ .roundBar strong small{display:none}
+ .gamePlay .focusCard{max-width:102px}
+ .gamePlay .drawNews{font-size:12px;margin:10px 0 4px}
+ .gamePlay .choice{font-size:17px;min-height:57px}
+ .gamePlay .dangers>span{flex-direction:column}
+ .gamePlay .dangers img{width:26px;height:22px}
+ .gamePlay .vault{padding:12px 10px 8px}
+ .gamePlay .tentBar{padding:6px;font-size:13px}
+ .endGame .gameResults{order:-1}
+}
+
+.nextRelic{margin-top:5px;display:flex;gap:4px;align-items:center;justify-content:center;color:var(--ink)}
+.nextRelic img{width:29px;height:24px}
+.recent{display:none}
+@media(min-width:861px) and (min-height:611px){
+ .recent{display:block;margin-top:16px;width:100%;border:1px solid #ddc497;border-radius:14px;padding:14px;background:#f3e5c7;font-weight:700}
+ .recent>span:first-child,.recent small{display:flex;justify-content:space-between;align-items:center;gap:4px}
+ .recent>span:last-child{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;margin-top:12px}
+ .tile{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;aspect-ratio:3/4;font-size:13px;border-radius:7px;background:#fff3cc;border:2px solid #b07e2f;color:#6b4216}
+ .tile img{width:92%;aspect-ratio:1.2;object-fit:contain}
+ .tile.hazard{border-color:#ce6948;background:#fff0dd;color:#853524;font-size:11px}
+ .tile.treasure{border-color:#357f76;background:#ecfae9;color:#11534a}
+ .tile.unrevealed{background:#e7d5ac;border:1px dashed #ba9457;color:#a08250;font-size:20px}
+}
+@media(max-height:690px) and (orientation:portrait){
+ .exploring main{padding-top:59px}
+ .exploring .expedition{padding-top:8px}
+ .expedition .roomhead{padding-bottom:0}
+ .gamePlay .roundBar{padding-block:0}
+ .gamePlay .focusCard{max-width:95px}
+ .gamePlay .vault{padding-block:10px 7px}
+ .gamePlay .drawNews{margin-block:10px 4px}
+ .gamePlay .choices{margin-block:9px}
+ .gamePlay .choice{min-height:55px}
+ .gamePlay .dangers img{height:21px}
+ .gamePlay .tentBar{margin:6px 0}
+}
+@media(min-width:641px) and (max-width:732px) and (orientation:landscape){
+ .gamePlay .tentBar>svg,.relicTrack img{display:none}
+ .gamePlay .relicTrack span{display:grid;place-items:center;min-width:25px}
+ .gamePlay .onPath>small{font-size:11px}
+ .gamePlay .tentBar span{gap:2px}
+ .gamePlay .tentBar span b{font-size:15px}
+ .gamePlay .choice{font-size:15px}
+}
