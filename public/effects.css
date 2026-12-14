@@ -1,0 +1,24 @@
+/* A separate overlay keeps transient artwork from moving the actual table. */
+#effects{position:fixed;inset:0;overflow:hidden;pointer-events:none;user-select:none;z-index:4;contain:strict}
+#effects>*{position:absolute;pointer-events:none;object-fit:contain;will-change:transform,opacity}
+.fx-back{filter:drop-shadow(0 8px 5px #112c2399)}
+.fx-loot{filter:drop-shadow(0 2px 2px #102d26aa)}
+.fx-ring{border:2px solid #ffe898;border-radius:50%;box-shadow:0 0 13px #fff6a38c,inset 0 0 8px #ffbe4688}
+.fx-ring.rust{border-color:#ffb080;box-shadow:0 0 8px #ff834988}
+.fx-star{background:#ffe795;clip-path:polygon(50% 0,62% 37%,100% 50%,62% 63%,50% 100%,37% 63%,0 50%,37% 37%)}
+.fx-star.aqua{background:#89ffef}
+.fx-star:nth-child(3n){background:#fffce3}
+.fx-confetti{border-radius:2px;background:#ffbf3f}
+.fx-confetti:nth-child(4n){background:#188978}
+.fx-confetti:nth-child(4n+1){background:#e8683b}
+.fx-confetti:nth-child(4n+2){background:#f6d775}
+.fx-gain{display:grid;place-items:center;color:#fff7d8;font-size:15px;font-weight:750;background:#155e4d;border-radius:14px;border:1px solid #ffd984;box-shadow:0 3px 5px #3824083b;line-height:1}
+.motionPref{display:flex;align-items:center;justify-content:space-between;width:100%;padding:6px 12px;background:#efe5c9;color:var(--ink);font-size:14px;border:1px solid #cfb989;border-radius:12px;margin-bottom:15px}
+.motionPref:disabled{opacity:.75}
+html.still .dealt{animation:none}
+html.still button,html.still .auto span:after,html.still #toast{transition:none}
+html.still button:is(:active,:hover):not(:disabled){transform:none}
+@media(prefers-reduced-motion:reduce){
+ #effects{display:none}
+ button:is(:active,:hover):not(:disabled){transform:none}
+}

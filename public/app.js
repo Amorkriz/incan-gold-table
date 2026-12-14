@@ -1,3 +1,5 @@
+import { createSound } from './sound.js';
+import { createEffects } from './effects.js';
 import { board, hasDeck, deckSummary, editDeck, openHistory, zoomCard } from './deck.js';
 import { guide, classicSummary, catalog, enlarged, trail, journal, expedition } from './expedition.js';
 import { icon as i } from './icons.js';
@@ -15,32 +17,40 @@ const randomName = () => rand(['追风','山间','游梦','晨雾','向阳','逐
 let avatar = Math.max(0,Math.min(7,Number(get('avatar'))||0));
 let nickname = get('nickname') || randomName(), sound = get('sound') !== 'off';
 let code = fromInvite ? invite : get('code'), token = code && get('ticket-'+code);
-let room, connecting = false, busy = false, currentPoll, toastTimer, audio;
+let room, connecting = false, busy = false, currentPoll, toastTimer;
 const avatarImg = n => `<img class="face" src="avatars/${n}.svg" alt="${animals[n]}">`;
 const isHost = () => room && room.hostId===room.me;
 const seat = id => room?.players.find(p=>p.id===id);
 const url = () => new URL('?room='+code,location.href).href;
-function beep(ok=false) {
-  if (!sound) return;
-  try {
-    audio ||= new AudioContext();
-    if (audio.state==='suspended') audio.resume();
-    (ok?[523,659,784]:[590]).forEach((f,n)=>{
-      const t=audio.currentTime+n*.075, o=audio.createOscillator(), g=audio.createGain();
-      o.frequency.value=f; o.connect(g); g.connect(audio.destination);
-      g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.055,t+.008);
-      g.gain.exponentialRampToValueAtTime(.0001,t+.2);o.start(t);o.stop(t+.21);
-    });
-  } catch {}
-}
+const audio=createSound(sound);
+const effects=createEffects(audio,get('motion')!=='off');
+// Safari requires a live user gesture. Reopen audio on an intentional tap
+// after an interruption, including if the player came back by reloading.
+document.addEventListener('click',e=>{
+  if(e.target.closest('#sound'))return;
+  audio.unlock();
+  const button=e.target.closest('button');
+  if(!button||button.disabled||button.dataset.do==='help')return;
+  const action=button.dataset.do;
+  if(action==='vote')audio.play('select');
+  else if(!['advance','practice','start','addBot'].includes(action))audio.play('tap');
+},true);
+document.addEventListener('submit',()=>audio.unlock(),true);
 function paintSound() {
   $('sound').innerHTML=i(sound?'speaker':'mute');
   $('sound').setAttribute('aria-label',sound?'关闭音效':'开启音效');
 }
 paintSound();
 $('help').innerHTML=i('help');
-$('sound').onclick=()=>{ sound=!sound;set('sound',sound?'on':'off');paintSound();beep();toast(sound?'音效已开启':'已静音') };
-$('help').onclick=()=>show('怎么玩',guide());
+$('sound').onclick=()=>{
+  sound=!sound;
+  set('sound',sound?'on':'off');
+  audio.setEnabled(sound);
+  if(sound){audio.unlock();audio.play('join')}
+  paintSound();
+  toast(sound?'音效已开启':'已静音');
+};
+$('help').onclick=()=>{show('怎么玩',guide());effects.updatePreference()};
 function toast(message) {
   if(modal.open){let n=modal.querySelector(".dialogNotice"); if(!n){n=document.createElement("p");n.className="dialogNotice";n.setAttribute("role","status");modal.append(n)}n.textContent=message;return}
   clearTimeout(toastTimer);$('toast').textContent=message;
@@ -94,6 +104,7 @@ function joinDialog(no='') {
   if(!no)$('code').focus();
 }
 function leave(clear=true) {
+  effects.reset();
   autoDeal=false;stopClock();
   currentPoll?.abort();modal.close();waiting(false);
   if(clear)set('ticket-'+code,null);
@@ -124,16 +135,18 @@ async function enter(type,number,name,practice=false) {
     nickname=name;token=result.token;code=result.room.code;
     set('code',code);set('ticket-'+code,token);set('nickname',name);set('avatar',String(avatar));
     history.replaceState(null,'','?room='+code);
-    update(result.room);beep(true);watch();
+    update(result.room,true);watch();
   }catch(err){toast(err.message)}finally{busy=false}
 }
-function update(next) {
+function update(next,entering=false) {
   if(!next || (room && next.version<=room.version))return;
   const prev=room;room=next;
   if (prev?.phase!==room.phase || prev?.ballot?.id!==room.ballot?.id) window.scrollTo(0,0);
   if(prev && prev.phase!==room.phase)$('toast').classList.remove('on');
   if(prev && (prev.phase!==room.phase || prev.hostId!==room.hostId))modal.close();
-  if(prev && (prev.players.length<room.players.length || (room.ballot?.revealed&&!prev.ballot?.revealed)))beep(true);
+  if(prev?.game&&!room.game)effects.reset();
+  if(room.phase==='lobby' && (entering || prev?.players.length<room.players.length))audio.play('join');
+  if(!room.game&&prev&&room.ballot?.revealed&&!prev.ballot?.revealed)audio.play('reveal');
   if(prev?.hostId && prev.hostId!==room.hostId && isHost())toast('你已成为房主');
   if(room.game||!isHost()||room.phase!=='table'||!hasDeck(room.deck))autoDeal=false;
   else if(prev && (prev.phase==='lobby'||!hasDeck(prev.deck)))autoDeal=true;
@@ -143,14 +156,17 @@ function update(next) {
     if(modal.open && (fresh || room.game.stage!==prev?.game?.stage) &&
       (modal.querySelector('.largeQuest,.gameTrail,.collection') || $('confirm')?.dataset.action==='reset'))modal.close();
     render();
-    if(fresh)document.querySelector('.focusCard')?.classList.add('dealt');
+    effects.play(prev,room,entering);
     return;
   }
   const fresh=room.phase==='table' && (!prev?.ballot || room.deck?.history.length!==prev.deck?.history.length ||
     (room.ballot.id!==prev.ballot.id && prev.ballot.revealed));
   if(fresh && ($('historyList') || modal.querySelector('.largeCard')) && modal.open)modal.close();
   render();
-  if(fresh)document.querySelector('.drawCard')?.classList.add('dealt');
+  if(fresh){
+    document.querySelector('.drawCard')?.classList.add('dealt');
+    if(prev&&hasDeck(room.deck))audio.play('deal');
+  }
 }
 async function watch() {
   currentPoll?.abort();
@@ -324,7 +340,20 @@ function render() {
   document.body.className=room.game?'playing exploring':room.phase==='table'?'playing':'inroom';
   if(room.game){
     gameTime=performance.now()+(room.game.msLeft||0);
-    app.innerHTML=expedition(room);
+    // Keep the physical card across status/choice updates. A long poll during
+    // a flip must not reset the transform or flash the face ahead of time.
+    const current=app.querySelector('.expedition');
+    const next=document.createElement('template');
+    next.innerHTML=expedition(room);
+    if(current?.dataset.turn===String(room.game.turn)){
+      const keep=current.dataset.stage===room.game.stage?
+        ['.vault','.roundBar','.tentBar']:['.focusCard','.roundBar'];
+      for(const selector of keep){
+        const node=current.querySelector(selector);
+        if(node)next.content.querySelector(selector)?.replaceWith(node);
+      }
+    }
+    app.replaceChildren(next.content);
     paintClock();
   }else app.innerHTML=room.phase==='table'?table():lobby();
   updateClock();
@@ -423,6 +452,7 @@ const events={
   history:()=>room.game?show('第 '+room.game.round+' 轮路径',trail(room)):openHistory(room.deck,show),
   catalog:()=>show('35 张探险牌',catalog(room)),
   journal:()=>show('我的帐篷',journal(room)),
+  motion:()=>set('motion',effects.toggle()?'on':'off'),
   practice:()=>enter('create',null,nickname,true),
   advance:()=>action('advance',{ballotId:room.ballot.id}),
   classic:()=>action('setDeck',{mode:'classic'}),
@@ -455,7 +485,7 @@ const events={
 document.addEventListener('click',e=>{
   const btn=e.target.closest('button[data-do]');
   if(!btn||btn.disabled)return;
-  beep();events[btn.dataset.do]?.(btn.dataset.id);
+  events[btn.dataset.do]?.(btn.dataset.id);
 });
 if(token&&/^\d{4}$/.test(code)){watch()}
 else {landing();if(fromInvite)joinDialog(invite)}

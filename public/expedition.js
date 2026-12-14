@@ -3,7 +3,7 @@ import {icon as i} from './icons.js';
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
 const dangers = {snake:'毒蛇',jaguar:'美洲豹',rocks:'落石',bats:'蝙蝠',spiders:'蜘蛛'};
 const relics = {5:'黄金圣杯',7:'黄金面具',8:'太阳轮',10:'翡翠护符',12:'黄金王冠'};
-const relic = value => value===10?'charm':'relic-'+value;
+export const relic = value => value===10?'charm':'relic-'+value;
 const art = name => `<img src="art/${name}.svg" alt="">`;
 const face = p => `<img class="face" src="avatars/${p.avatar}.svg" alt="">`;
 const sum = list => list.reduce((n,x)=>n+x,0);
@@ -18,6 +18,7 @@ const ended = g => g.stage==='roundEnd'||final(g);
 
 export function guide() {
   return `<div class="guide gameGuide">
+    <button class="auto motionPref" data-do="motion" id="motion" role="switch" aria-label="牌桌动效"><b>牌桌动效</b><span></span></button>
     <p>3–8 人，五轮探险。建房邀请朋友，或点「单人试玩」和两名电脑一起玩。全程自动发牌、分宝藏和计分。</p>
     <h3>每轮开始</h3><p>整套有 35 张探险牌。首轮把 5 分神器混入 15 张宝藏和 15 张灾难牌。以后每轮依次加入 7、8、10、12 分神器，所有人重新出发。</p>
     <h3>翻牌与分配</h3>
@@ -128,7 +129,7 @@ function field(room) {
     <p class="drawNews" aria-live="polite">${description(room)}</p>
     <div class="dangers">${deck.hazards.map(h=>{
       const n=count(hazardList,h);
-      return `<span class="${n>1?'struck':n?'seen':''}" aria-label="${dangers[h]}已出现${n}次">${art(h)}<b>${dangers[h]}${n>1?' ×2':''}</b></span>`;
+      return `<span class="${n>1?'struck':n?'seen':''}" data-hazard="${h}" aria-label="${dangers[h]}已出现${n}次">${art(h)}<b>${dangers[h]}${n>1?' ×2':''}</b></span>`;
     }).join('')}</div>
   </div>`;
 }
@@ -160,9 +161,9 @@ function controls(room) {
 function myTent(room){
   const s=room.game.seats[room.me];
   return `<button class="tentBar" data-do="journal">
-    <span>${i('gem',18)} 随身 <b>${s.carry}</b></span>
-    <span>${i('tent',18)} 帐篷 <b>${s.bank}</b></span>
-    <span>${i('crown',18)} 神器 <b>${sum(s.artifacts)}</b></span>
+    <span data-purse="carry">${i('gem',18)} 随身 <b>${s.carry}</b></span>
+    <span data-purse="bank">${i('tent',18)} 帐篷 <b>${s.bank}</b></span>
+    <span data-purse="artifact">${i('crown',18)} 神器 <b>${sum(s.artifacts)}</b></span>
     ${i('arrow',15)}
   </button>`;
 }
@@ -176,7 +177,7 @@ function team(room){
       const mark=s.outcome==='safe'?(s.choice==='B'?'撤退':'已回营'):s.outcome==='fled'?'遇灾':g.stage!=='choosing'?'继续':s.voted?'已选':'选择中';
       const note=s.active?'随身 '+s.carry:s.outcome==='fled'?'损失 '+s.dropped:'带回 '+s.secured;
       const artifacts=s.artifacts.map(v=>`<span title="${relics[v]}">${art(relic(v))}${v}</span>`).join('');
-      return `<div class="crewRow ${p.id===room.me?'self':''}">
+      return `<div class="crewRow ${p.id===room.me?'self':''}" data-player="${p.id}">
         ${face(p)}<div class="who"><b>${esc(p.name)}</b>
         <small>${[p.id===room.me?'我':'',p.bot?'电脑':p.id===room.hostId?'房主':'',p.online?'':'离线'].filter(Boolean).join(' · ')}</small></div>
         <div class="cargo"><span>${note}</span>${artifacts?`<div>${artifacts}</div>`:''}</div>
