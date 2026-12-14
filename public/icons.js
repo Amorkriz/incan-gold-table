@@ -1,0 +1,25 @@
+const paths = {
+  speaker:'M11 4 5 9H2v6h3l6 5z M15 8q4 4 0 8 M18 5q7 7 0 14',
+  mute:'M11 4 5 9H2v6h3l6 5z M16 9l6 6m0-6-6 6',
+  help:'M9 8a3 3 0 1 1 5 2c-1 1-2 1-2 3 M12 17v.1 M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0',
+  dice:'M3 6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3Z M7.5 7.5h.1m8.9 0h.1M12 12h.1m-4.6 4.5h.1m8.9 0h.1',
+  plus:'M5 12h14M12 5v14',
+  enter:'M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4 M2 12h12m-5-5 5 5-5 5',
+  exit:'M9 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4 M10 12h12m-5-5 5 5-5 5',
+  arrow:'M4 12h16m-7-7 7 7-7 7',
+  check:'m4 12 5 5L20 6',
+  down:'m6 9 6 6 6-6',
+  close:'m6 6 12 12M18 6 6 18',
+  group:'M14 20v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M12 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0M16 3a4 4 0 0 1 0 8m2 3a4 4 0 0 1 4 4v2',
+  compass:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M16.4 7.6l-2.6 6.2-6.2 2.6 2.6-6.2Z',
+  crown:'m2 6 5 5 5-7 5 7 5-5-3 12H5z M6 21h12',
+  qr:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h3v3h-3zM21 14v3m-7 4h3m4 0v-.1',
+  copy:'M9 9h12v12H9zM5 15H3V3h12v2',
+  more:'M5 12v.2M12 12v.2M19 12v.2',
+  pen:'M3 21l4-1L21 6l-3-3L4 17zM14 7l3 3',
+  mountain:'m2 19 8-15 5 10 3-5 5 10zM7 10l2 1 2-2 2 1',
+  tent:'M2 20 14 3m-4 0 12 17H2m7 0 3-7 3 7',
+  bot:'M5 7h14q2 0 2 2v9q0 2-2 2H5q-2 0-2-2V9q0-2 2-2z M12 3v4M9 12v2m6-2v2M1 12v3m22-3v3',
+  gem:'m2 9 5-6h10l5 6-10 12Z M2 9h20M10 3 8 9l4 12 4-12-2-6'
+};
+export const icon=(name,w=21)=>`<svg width="${w}" height="${w}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${['dice','more'].includes(name)?2.6:2}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[name]}"/></svg>`;

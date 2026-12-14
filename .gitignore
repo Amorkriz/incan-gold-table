@@ -1,0 +1,14 @@
+node_modules/
+coverage/
+*.log
+.DS_Store
+.env
+.env.*
+!.env.example
+
+# Local server state and private TLS files
+/data/
+*.snapshot
+*.snapshot.tmp
+*.key
+*.pem

@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 112 112" width="112" height="112" role="img" aria-label="巨嘴鸟">
+<title>巨嘴鸟</title>
+<defs>
+<clipPath id="a2">
+<circle cx="56" cy="56" r="56"/>
+</clipPath>
+</defs>
+<g clip-path="url(#a2)" stroke-linejoin="round" stroke-linecap="round">
+<ellipse cx="56" cy="56" rx="56" ry="56" fill="#fce37d" stroke="none" stroke-width="0"/>
+<path d="M-2 64Q20 97 62 87T115 42V114H-2Z" fill="#f9b552" stroke="none" stroke-width="0"/>
+<g transform="translate(76 20) scale(0.95)">
+<path d="M0-8 Q1-1 6 0 Q1 1 0 8 Q-1 1-6 0 Q-1-1 0-8" fill="#fffbe2" stroke="none" stroke-width="0"/>
+</g>
+<g transform="translate(87 29) scale(0.48)">
+<path d="M0-8 Q1-1 6 0 Q1 1 0 8 Q-1 1-6 0 Q-1-1 0-8" fill="#fffbe2" stroke="none" stroke-width="0"/>
+</g>
+<path d="M-5 109Q14 91 17 70Q5 41 24 27Q49 10 69 35Q88 59 69 84Q76 99 87 111Z" fill="#254058" stroke="#222c35" stroke-width="3.3"/>
+<path d="M7 99Q29 73 23 44Q22 36 31 30Q14 38 19 65Q23 76 7 99Z" fill="#436784" stroke="none" stroke-width="0"/>
+<path d="M24 114Q18 96 31 75Q22 61 28 48Q31 36 47 34Q70 32 76 51L68 84Q76 97 76 114Z" fill="#fff4d0" stroke="#222c35" stroke-width="3.2"/>
+<path d="M29 76Q41 86 57 83L69 81L68 86Q58 99 25 91Z" fill="#efae4e" stroke="none" stroke-width="0"/>
+<path d="M54 44Q76 31 91 44Q106 54 102 73Q101 82 96 82Q89 71 79 74L60 76Q54 65 54 44Z" fill="#ffb62e" stroke="#222c35" stroke-width="3.3"/>
+<path d="M55 49Q65 56 68 74L60 74Z" fill="#ef6337" stroke="none" stroke-width="0"/>
+<path d="M88 44Q106 55 101 74Q99 82 96 80Q91 72 86 72Q94 60 88 44Z" fill="#27323e" stroke="none" stroke-width="0"/>
+<path d="M62 48Q71 44 80 47" fill="none" stroke="#fff1a0" stroke-width="3.3"/>
+<path d="M57 66Q74 56 93 67" fill="none" stroke="#222c35" stroke-width="3"/>
+<ellipse cx="41" cy="53" rx="10" ry="10" fill="#64d2c0" stroke="#222c35" stroke-width="2.2"/>
+<ellipse cx="42" cy="53" rx="6" ry="6.5" fill="#222c35" stroke="none" stroke-width="0"/>
+<ellipse cx="40" cy="50" rx="2.1" ry="2.1" fill="#fffefa" stroke="none" stroke-width="0"/>
+<ellipse cx="36" cy="69" rx="5" ry="3" fill="#f49081" stroke="none" stroke-width="0"/>
+<path d="M8 106Q1 90 19 84Q34 83 33 100L26 114Z" fill="#344e67" stroke="#222c35" stroke-width="3.3"/>
+<path d="M15 98L24 94" fill="none" stroke="#608695" stroke-width="3.2"/>
+</g>
+</svg>

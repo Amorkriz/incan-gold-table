@@ -1,0 +1,436 @@
+import http from 'node:http';
+import { randomBytes, randomInt, createHash } from 'node:crypto';
+import { createReadStream, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { realpath, stat } from 'node:fs/promises';
+import { extname, join, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { pipeline } from 'node:stream/promises';
+
+const here = fileURLToPath(new URL('.', import.meta.url));
+const SEATS = 8;
+const ONLINE = 40_000;
+const HOST_GRACE = 90_000;
+const ROOM_TTL = 2 * 60 * 60 * 1000;
+const BOT_NAMES = ['松露', '羽毛', '山雀', '风铃', '琥珀', '阿布', '星芒', '椰子'];
+const TYPES = {
+  '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8', '.webmanifest': 'application/manifest+json',
+  '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
+  '.svg': 'image/svg+xml', '.webp': 'image/webp', '.avif': 'image/avif', '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf',
+  '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg', '.wav': 'audio/wav', '.m4a': 'audio/mp4'
+};
+
+class HttpError extends Error {
+  constructor(status, reason, message) {
+    super(message);
+    this.status = status;
+    this.reason = reason;
+  }
+}
+function check(ok, status, reason, message) {
+  if (!ok) throw new HttpError(status, reason, message);
+}
+const hash = token => createHash('sha256').update(token).digest('hex');
+const missing = () => new HttpError(404, 'NOT_FOUND', '没有找到房间，请检查房间号。');
+const loggedOut = () => new HttpError(401, 'SESSION_ENDED', '你已离开这个房间，请重新加入。');
+
+function json(res, status, data) {
+  if (res.destroyed || res.writableEnded) return;
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(JSON.stringify(data));
+}
+function fail(res, err) {
+  if (res.headersSent || res.destroyed) return;
+  if (err instanceof HttpError) return json(res, err.status, { error: err.message, reason: err.reason });
+  console.error('Request failed:', err.code || err.name);
+  json(res, 500, { error: '服务暂时不可用，请稍后再试。', reason: 'INTERNAL' });
+}
+async function bodyJSON(req) {
+  check(/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] || ''), 415, 'BAD_TYPE', '请提交 JSON 数据。');
+  const buffers = [];
+  let bytes = 0;
+  for await (const chunk of req) {
+    bytes += chunk.length;
+    check(bytes <= 4096, 413, 'TOO_LARGE', '请求内容过长。');
+    buffers.push(chunk);
+  }
+  let body;
+  try { body = JSON.parse(Buffer.concat(buffers).toString()); } catch {}
+  check(body && typeof body === 'object' && !Array.isArray(body), 400, 'BAD_JSON', '请求格式有误。');
+  return body;
+}
+function sameOrigin(req) {
+  const site = req.headers['sec-fetch-site'];
+  if (site === 'same-origin') return true; // Includes same-origin browsers behind a path proxy.
+  if (site && site !== 'none') return false;
+  const origin = req.headers.origin;
+  if (!origin) return true;
+  try {
+    const url = new URL(origin);
+    return ['http:', 'https:'].includes(url.protocol) && url.host === req.headers.host;
+  } catch { return false; }
+}
+async function serveStatic(req, res, base, pathname) {
+  let path;
+  try { path = decodeURIComponent(pathname); } catch { path = ''; }
+  if (path === '/') path = '/index.html';
+  const mime = TYPES[extname(path).toLowerCase()];
+  let file, info;
+  if (mime && !path.includes('\\') && !path.split('/').some(part => part.startsWith('.'))) {
+    try {
+      const root = await realpath(base);
+      file = await realpath(join(root, path));
+      if (file.startsWith(root + sep)) info = await stat(file);
+    } catch {}
+  }
+  check(info?.isFile(), 404, 'NOT_FOUND', '资源不存在。');
+  const etag = 'W/"' + info.size + '-' + Math.trunc(info.mtimeMs) + '"';
+  res.setHeader('ETag', etag);
+  res.setHeader('Cache-Control', 'no-cache');
+  if (req.headers['if-none-match'] === etag) { res.writeHead(304); res.end(); return; }
+  res.writeHead(200, { 'Content-Type': mime, 'Content-Length': info.size });
+  if (req.method === 'HEAD') return res.end();
+  await pipeline(createReadStream(file), res);
+}
+
+function addPlayer(room, { name, avatar }, token) {
+  check(room.phase === 'lobby', 409, 'STARTED', '房间已开始，请等待房主返回大厅。');
+  check(room.players.length < SEATS, 409, 'FULL', '房间已满。');
+  name = typeof name === 'string' ? name.normalize('NFC').trim() : '';
+  check(name && [...name].length <= 12 && !/[\p{Cc}\p{Zl}\p{Zp}\u202a-\u202e\u2066-\u2069]/u.test(name) &&
+    /[^\s\p{Cf}\p{M}]/u.test(name), 400, 'BAD_NAME', '请输入 1～12 个字符的昵称。');
+  check(!room.players.some(p => p.name === name), 409, 'NAME_TAKEN', '这个昵称已被使用，请换一个。');
+  let seat = 0;
+  while (room.players.some(p => p.seat === seat)) seat++;
+  const player = {
+    id: randomBytes(8).toString('hex'), name, seat, bot: !token,
+    avatar: Number.isInteger(avatar) && avatar >= 0 && avatar < SEATS ? avatar : seat,
+    ready: !token || !room.hostId, online: true,
+    secretHash: token ? hash(token) : null, seen: room.touched
+  };
+  if (!room.hostId) room.hostId = player.id;
+  room.players.push(player);
+  return player;
+}
+function view(room, me) {
+  const atTable = room.phase === 'table';
+  const revealed = atTable && room.revealed;
+  const mine = room.players.find(p => p.id === me);
+  return {
+    code: room.code, version: room.version, hostId: room.hostId, phase: room.phase, me,
+    ballot: atTable ? { id: room.ballotId, revealed, mine: mine.choice } : null,
+    players: room.players.map(({ id, name, bot, ready, online, seat, avatar, score, choice, active }) => ({
+      id, name, bot, ready, online, seat, avatar,
+      ...(atTable && { score, active, voted: Boolean(choice), choice: revealed ? choice : null })
+    }))
+  };
+}
+function prepareVote(p) {
+  p.choice = p.active && p.bot ? ['A', 'B'][randomInt(2)] : null;
+}
+function revealIfReady(room) {
+  // A revealed ballot stays visible even if the host edits the next voting group.
+  if (room.players.every(p => !p.active || p.choice)) room.revealed = true;
+}
+function newBallot(room) {
+  // Never reuse a ballot id, even if the host goes back to the lobby.
+  room.ballotId = (room.ballotId || 0) + 1;
+  room.revealed = false;
+  for (const p of room.players) prepareVote(p);
+  revealIfReady(room);
+}
+function designate(room, next) {
+  const old = room.players.find(p => p.id === room.hostId);
+  if (old) old.ready = false;
+  room.hostId = next.id;
+  next.ready = true;
+}
+function reset(room) {
+  room.phase = 'lobby';
+  for (const p of room.players) {
+    p.ready = p.bot || p.id === room.hostId;
+    p.active = true;
+    p.choice = null;
+    p.score = 0;
+  }
+}
+function depart(room, member) {
+  room.players.splice(room.players.indexOf(member), 1);
+  if (member.id === room.hostId) {
+    const next = room.players.find(p => !p.bot && p.online) || room.players.find(p => !p.bot);
+    if (next) designate(room, next);
+    else room.hostId = null;
+  }
+  if (room.hostId && room.phase === 'table') {
+    if (!room.players.some(p => p.active)) {
+      room.players.find(p => p.id === room.hostId).active = true;
+    }
+    revealIfReady(room);
+  }
+}
+function act(room, me, { action, ready, target, choice, ballotId, delta, active }) {
+  const lobby = () => check(room.phase === 'lobby', 409, 'STARTED', '请先返回大厅。');
+  const table = () => check(room.phase === 'table', 409, 'NOT_STARTED', '请先进入桌面。');
+  const host = () => check(me.id === room.hostId, 403, 'HOST_ONLY', '只有房主可以进行此操作。');
+  const player = room.players.find(p => p.id === target);
+  switch (action) {
+    case 'ready':
+      lobby();
+      check(typeof ready === 'boolean' && me.id !== room.hostId, 400, 'BAD_READY', '房主无需准备，请等待其他玩家。');
+      me.ready = ready;
+      break;
+    case 'leave':
+      depart(room, me);
+      break;
+    case 'transfer':
+      host(); lobby();
+      check(player && player !== me && player.online && !player.bot, 400, 'BAD_TARGET', '请选择另一位在线玩家。');
+      designate(room, player);
+      break;
+    case 'kick':
+      host(); lobby();
+      check(player && player !== me, 400, 'BAD_TARGET', '请选择其他玩家。');
+      depart(room, player);
+      break;
+    case 'addBot': {
+      host(); lobby();
+      const name = BOT_NAMES.find(s => !room.players.some(p => p.name === s));
+      addPlayer(room, { name });
+      break;
+    }
+    case 'removeBot': {
+      host(); lobby();
+      const bot = target === undefined ? room.players.findLast(p => p.bot) : player;
+      check(bot?.bot, 400, 'BAD_TARGET', '请选择电脑玩家。');
+      depart(room, bot);
+      break;
+    }
+    case 'start':
+      host(); lobby();
+      check(room.players.length >= 2, 409, 'TOO_FEW', '请至少邀请一位伙伴。');
+      check(room.players.every(p => p.ready && p.online), 409, 'NOT_READY', '请等待所有玩家在线并准备。');
+      room.phase = 'table';
+      for (const p of room.players) { p.score = 0; p.active = true; }
+      newBallot(room);
+      break;
+    case 'vote':
+      table();
+      check(ballotId === room.ballotId, 409, 'STALE_BALLOT', '已进入新一轮，请重新选择。');
+      check(!room.revealed, 409, 'REVEALED', '本次选择已经公开。');
+      check(me.active, 403, 'INACTIVE', '你未参加本次表决。');
+      check(choice === 'A' || choice === 'B', 400, 'BAD_CHOICE', '请选择 A 或 B。');
+      me.choice = choice;
+      revealIfReady(room);
+      break;
+    case 'participate':
+      host(); table();
+      check(player && typeof active === 'boolean', 400, 'BAD_TARGET', '请指定成员和参与状态。');
+      check(active || room.players.some(p => p !== player && p.active), 409, 'LAST_VOTER', '至少需要一位成员参与。');
+      if (active !== player.active) {
+        player.active = active;
+        if (!room.revealed) {
+          prepareVote(player);
+          revealIfReady(room);
+        }
+      }
+      break;
+    case 'newBallot':
+      host(); table();
+      check(ballotId == null || ballotId === room.ballotId, 409, 'STALE_BALLOT', '已开始新一轮。');
+      newBallot(room);
+      break;
+    case 'score':
+      host(); table();
+      check(player, 400, 'BAD_TARGET', '请选择要计分的玩家。');
+      check(Number.isInteger(delta) && player.score + delta >= 0 && player.score + delta <= 99999,
+        400, 'BAD_SCORE', '分数须为 0 至 99999 的整数。');
+      player.score += delta;
+      break;
+    case 'reset':
+      host();
+      reset(room);
+      break;
+    default:
+      throw new HttpError(400, 'BAD_ACTION', '未知操作。');
+  }
+}
+
+/** One process owns all rooms. Only token digests enter memory and snapshots. */
+export function createApp({
+  publicDir = join(here, 'public'), dataDir = process.env.DATA_DIR,
+  now = Date.now, waitMs = 15_000
+} = {}) {
+  const rooms = new Map();
+  const pending = new Map();
+  const limits = new Map();
+  const snapshot = dataDir && resolve(dataDir, 'rooms.snapshot');
+  if (snapshot) {
+    mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+    if (existsSync(snapshot)) {
+      const saved = JSON.parse(readFileSync(snapshot, 'utf8'));
+      for (const room of saved.rooms) {
+        if (now() - room.touched >= ROOM_TTL) continue;
+        room.version++;
+        for (const p of room.players) p.online = p.bot;
+        rooms.set(room.code, room);
+      }
+    }
+  }
+  let dirty = false;
+  function save() {
+    if (!snapshot || !dirty) return;
+    try {
+      writeFileSync(snapshot + '.tmp', JSON.stringify({ rooms: Array.from(rooms.values()) }), { mode: 0o600 });
+      renameSync(snapshot + '.tmp', snapshot);
+      dirty = false;
+    } catch (err) {
+      console.error('Room snapshot could not be written:', err.code || err.name);
+    }
+  }
+  function changed(room) {
+    room.version++;
+    dirty = true;
+    if (!room.hostId) rooms.delete(room.code);
+    for (const respond of pending.get(room.code) || []) respond();
+  }
+  function sweep() {
+    const time = now();
+    for (const room of rooms.values()) {
+      if (time - room.touched >= ROOM_TTL) {
+        room.hostId = null;
+        changed(room);
+        continue;
+      }
+      let updated = false;
+      for (const player of room.players) {
+        if (player.bot || !player.online || time - player.seen < ONLINE) continue;
+        player.online = false;
+        if (player.id !== room.hostId) player.ready = false;
+        updated = true;
+      }
+      const host = room.players.find(p => p.id === room.hostId);
+      const next = room.players.find(p => p.online && !p.bot);
+      if (next && !host.online && time - host.seen >= HOST_GRACE) {
+        designate(room, next);
+        updated = true;
+      }
+      if (updated) changed(room);
+    }
+    for (const [key, state] of limits) if (state.reset <= time) limits.delete(key);
+    save();
+  }
+  function poll(room, id, res) {
+    let subscribers = pending.get(room.code);
+    if (!subscribers) pending.set(room.code, subscribers = new Set());
+    check(subscribers.size < 48, 429, 'BUSY', '连接太多，请稍后重试。');
+    function clear() {
+      clearTimeout(timer);
+      subscribers.delete(reply);
+      if (!subscribers.size) pending.delete(room.code);
+      res.off('close', clear);
+    }
+    function reply() {
+      clear();
+      if (!rooms.has(room.code)) return fail(res, missing());
+      if (!room.players.some(p => p.id === id)) return fail(res, loggedOut());
+      json(res, 200, { room: view(room, id) });
+    }
+    const timer = setTimeout(reply, waitMs);
+    subscribers.add(reply);
+    res.once('close', clear);
+  }
+  function throttle(req, route) {
+    const peer = req.socket.remoteAddress;
+    const proxy = ['::1', '127.0.0.1', '::ffff:127.0.0.1'].includes(peer);
+    const ip = (proxy && req.headers['x-real-ip']) || peer;
+    const max = route === '/api/create' ? 24 : route === '/api/join' ? 80 : 900;
+    const key = String(ip).slice(0, 64) + '/' + max;
+    let state = limits.get(key);
+    if (!state || now() >= state.reset) {
+      state = { count: 0, reset: now() + 60_000 };
+      limits.set(key, state);
+    }
+    check(++state.count <= max, 429, 'RATE_LIMIT', '操作太频繁，请稍后再试。');
+  }
+  function allocateCode() {
+    check(rooms.size < 500, 503, 'BUSY', '房间暂时已满，请稍后再试。');
+    let code;
+    do { code = String(randomInt(1000, 10000)); } while (rooms.has(code));
+    return code;
+  }
+  async function handle(req, res) {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Content-Security-Policy', "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'");
+    check(req.url.startsWith('/') && !req.url.startsWith('//'), 400, 'BAD_URL', '请求路径格式有误。');
+    const { pathname: path, searchParams } = new URL(req.url, 'http://localhost');
+    if (!path.startsWith('/api/')) {
+      check(['HEAD', 'GET'].includes(req.method), 405, 'BAD_METHOD', '请求方式有误。');
+      if (path === '/healthz') return json(res, 200, { ok: true });
+      return serveStatic(req, res, publicDir, path);
+    }
+    check(sameOrigin(req), 403, 'BAD_ORIGIN', '请从本服务的页面进入。');
+    check(['/api/create', '/api/join', '/api/room', '/api/action'].includes(path), 404, 'NOT_FOUND', '接口不存在。');
+    const read = path === '/api/room';
+    check(req.method === (read ? 'GET' : 'POST'), 405, 'BAD_METHOD', '请求方式有误。');
+    throttle(req, path);
+    const body = read ? {} : await bodyJSON(req);
+    const code = read ? searchParams.get('code') : body.code;
+    const creating = path === '/api/create';
+    if (!creating) check(typeof code === 'string' && /^\d{4}$/.test(code), 400, 'BAD_CODE', '请输入四位房间号。');
+    const time = now();
+    const room = creating
+      ? { code: allocateCode(), version: 0, hostId: null, phase: 'lobby', players: [], touched: time }
+      : rooms.get(code);
+    if (!room || time - room.touched >= ROOM_TTL) throw missing();
+    if (creating || path === '/api/join') {
+      const token = randomBytes(32).toString('base64url');
+      const member = addPlayer(room, body, token);
+      member.seen = room.touched = time;
+      rooms.set(room.code, room);
+      changed(room);
+      return json(res, 200, { token, room: view(room, member.id) });
+    }
+
+    const token = /^Bearer ([\w-]{43})$/i.exec(req.headers.authorization ?? '')?.[1];
+    if (!token) throw loggedOut();
+    const digest = hash(token);
+    const me = room.players.find(p => p.secretHash === digest);
+    if (!me) throw loggedOut();
+    if (time - room.touched > 5_000) dirty = true;
+    room.touched = me.seen = time;
+    if (!me.online) {
+      me.online = true;
+      changed(room);
+    }
+    if (read) {
+      if (searchParams.get('since') === String(room.version)) return poll(room, me.id, res);
+      return json(res, 200, { room: view(room, me.id) });
+    }
+    act(room, me, body);
+    changed(room);
+    return json(res, 200, { room: body.action === 'leave' ? null : view(room, me.id) });
+  }
+  const server = http.createServer({ requestTimeout: 12_000, headersTimeout: 10_000 },
+    (req, res) => { handle(req, res).catch(err => fail(res, err)); });
+  server.sweep = sweep;
+  const timer = setInterval(sweep, 2_000).unref();
+  server.on('close', () => { clearInterval(timer); save(); });
+  return server;
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
+  const host = process.env.HOST || '127.0.0.1';
+  const port = Number(process.env.PORT || 3186);
+  const server = createApp();
+  server.listen(port, host, () => console.log('Listening on http://' + host + ':' + server.address().port));
+  function finish() {
+    server.close();
+    server.closeAllConnections();
+  }
+  process.once('SIGTERM', finish);
+  process.once('SIGINT', finish);
+}

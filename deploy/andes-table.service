@@ -1,0 +1,33 @@
+[Unit]
+Description=Andes companion table
+After=network.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+StateDirectory=andes-table
+StateDirectoryMode=0700
+UMask=0077
+WorkingDirectory=/opt/andes-table/current
+Environment=HOST=127.0.0.1
+Environment=PORT=3186
+Environment=DATA_DIR=/var/lib/andes-table
+Environment=NODE_ENV=production
+ExecStart=/opt/andes-table/node server.mjs
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=10
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+MemoryMax=192M
+TasksMax=48
+
+[Install]
+WantedBy=multi-user.target

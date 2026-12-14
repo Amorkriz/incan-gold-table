@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#153e39">
+<title>印加宝藏 · 联机助手</title>
+<meta name="description" content="实体桌游联机助手。邀请伙伴入房，同步亮牌，记录得分。">
+<link rel="icon" href="sun.svg" type="image/svg+xml">
+<link rel="preload" href="andes.webp" as="image">
+<link rel="preload" href="vendor/title.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<div class="scenery"></div>
+<header>
+  <div class="status" id="status" hidden></div>
+  <div class="utilities">
+    <button class="tool" id="sound" aria-label="关闭音效"></button>
+    <button class="tool" id="help" aria-label="使用说明"></button>
+  </div>
+</header>
+<main id="app"><p class="waiting">正在连接营地…</p></main>
+<dialog id="modal" aria-labelledby="dialogTitle"></dialog>
+<div id="toast" role="status"></div>
+<noscript>请在浏览器中开启 JavaScript。</noscript>
+</body>
+</html>

@@ -1,0 +1,306 @@
+import { icon as i } from './icons.js';
+const $ = id => document.getElementById(id);
+const app = $('app'), modal = $('modal');
+const esc = s => String(s).replace(/[&<>"']/g, x => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[x]);
+const key = 'andes:';
+function get(k) { try {return localStorage.getItem(key+k)} catch {return null} }
+function set(k,v) { try {v==null ? localStorage.removeItem(key+k) : localStorage.setItem(key+k,v)} catch {} }
+const invite = new URL(location.href).searchParams.get('room');
+const fromInvite = /^\d{4}$/.test(invite||'');
+const animals = ['羊驼','美洲豹','巨嘴鸟','鹦鹉','树懒','狐狸','眼镜熊','小猴'];
+const rand = a => a[Math.floor(Math.random()*a.length)];
+const randomName = () => rand(['追风','山间','游梦','晨雾','向阳','逐星','雪顶','远行','林中','听雨'])+rand(['旅人','向导','队长','行者','探险家','船长','小鹿','可可','小七','小北']);
+let avatar = Math.max(0,Math.min(7,Number(get('avatar'))||0));
+let nickname = get('nickname') || randomName(), sound = get('sound') !== 'off';
+let code = fromInvite ? invite : get('code'), token = code && get('ticket-'+code);
+let room, connecting = false, busy = false, currentPoll, toastTimer, audio;
+const avatarImg = n => `<img class="face" src="avatars/${n}.svg" alt="${animals[n]}">`;
+const isHost = () => room && room.hostId===room.me;
+const seat = id => room?.players.find(p=>p.id===id);
+const url = () => new URL('?room='+code,location.href).href;
+function beep(ok=false) {
+  if (!sound) return;
+  try {
+    audio ||= new AudioContext();
+    if (audio.state==='suspended') audio.resume();
+    (ok?[523,659,784]:[590]).forEach((f,n)=>{
+      const t=audio.currentTime+n*.075, o=audio.createOscillator(), g=audio.createGain();
+      o.frequency.value=f; o.connect(g); g.connect(audio.destination);
+      g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.055,t+.008);
+      g.gain.exponentialRampToValueAtTime(.0001,t+.2);o.start(t);o.stop(t+.21);
+    });
+  } catch {}
+}
+function paintSound() {
+  $('sound').innerHTML=i(sound?'speaker':'mute');
+  $('sound').setAttribute('aria-label',sound?'关闭音效':'开启音效');
+}
+paintSound();
+$('help').innerHTML=i('help');
+$('sound').onclick=()=>{ sound=!sound;set('sound',sound?'on':'off');paintSound();beep();toast(sound?'音效已开启':'已静音') };
+$('help').onclick=()=>show('使用说明',`<div class="guide">
+  <p>这是非官方实体桌游助手。请自备牌组，按手边的说明书翻牌、分配宝藏和结算。</p>
+  <h3>01　集合</h3><p>一人创建房间，其他人扫码或通过链接加入。房间号仅与伙伴分享。电脑伙伴会随机选择，适合测试。</p>
+  <h3>02　同时亮牌</h3><p>选好「继续」或「撤退」，所有参与者都选好后同时公开。揭晓前可改选。</p>
+  <h3>03　记分和参与</h3><p>房主点玩家可记分或暂停其参与，分数全桌可见。正在暗选时名单调整立即生效，亮牌后调整则下次生效。返回大厅会清空分数。</p>
+  <p>刷新页面可重连。所有人断线两小时后，房间自动清理。</p>
+  <a href="https://zh.boardgamearena.com/gamepanel?game=incangold" target="_blank" rel="noopener noreferrer">在 Board Game Arena 在线游玩 ↗</a>
+  <a href="https://github.com/Amorkriz/incan-gold-table" target="_blank" rel="noopener noreferrer">查看开源代码 ↗</a></div>`);
+function toast(message) {
+  if(modal.open){let n=modal.querySelector(".dialogNotice"); if(!n){n=document.createElement("p");n.className="dialogNotice";n.setAttribute("role","status");modal.append(n)}n.textContent=message;return}
+  clearTimeout(toastTimer);$('toast').textContent=message;
+  $('toast').classList.add('on');toastTimer=setTimeout(()=>$('toast').classList.remove('on'),3200);
+}
+function show(title,content) {
+  modal.innerHTML=`<div class="row dtop"><h2 id="dialogTitle">${title}</h2><button aria-label="关闭" class="bare" data-do="close">${i('close')}</button></div>${content}`;
+  if(!modal.open)modal.showModal();
+}
+modal.addEventListener('click',e=>{
+  if(e.target!==modal)return;
+  const r=modal.getBoundingClientRect();
+  if(e.clientX<r.left || e.clientX>r.right || e.clientY<r.top || e.clientY>r.bottom)modal.close();
+});
+function waiting(status) {
+  connecting=status;
+  $('status').hidden=!status;
+  $('status').textContent=status?'网络中断，正在重连…':'';
+}
+function landing() {
+  document.body.className='entry';
+  app.innerHTML=`<section class="paper home">
+    <img class="sun" src="sun.svg" alt="">
+    <div class="eyebrow">INCAN GOLD</div>
+    <h1>印加宝藏</h1>
+    <div class="sub">实体桌游 · 联机助手</div>
+    <div class="identity">
+      <button class="pick" data-do="avatar" aria-label="更换头像">${avatarImg(avatar)}<span>${i('pen',12)}</span></button>
+      <div class="nick"><label for="nick">探险者昵称</label>
+        <input id="nick" autocomplete="nickname" enterkeyhint="done" value="${esc(nickname)}" placeholder="输入你的昵称" maxlength="12"></div>
+      <button class="bare shuffle" data-do="random" aria-label="随机昵称">${i('dice',23)}</button>
+    </div>
+    <div class="buttons">
+    <button class="btn amber" data-do="create">${i('plus',24)} 创建房间</button>
+    <button class="btn green" data-do="join">${i('enter',23)} 加入房间</button>
+    </div>
+    <button class="footlink" data-do="help">${i('group',17)} 2–8 人 <span>·</span> 配合实体牌使用 ${i('help',15)}</button>
+  </section>`;
+  $('nick').oninput=e=>nickname=e.target.value;
+  $('nick').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)e.target.blur()};
+}
+function joinDialog(no='') {
+  show('加入房间',`<form id="join" class="form"><label for="code">四位房间号</label>
+    <input id="code" type="text" inputmode="numeric" pattern="[0-9]{4}" required autocomplete="off" maxlength="4" placeholder="0000" value="${no}">
+    <label for="joinNick">探险者昵称</label><input id="joinNick" required maxlength="12" value="${esc(nickname)}" autocomplete="nickname">
+    <button class="btn green">确认加入 ${i('arrow')}</button></form>`);
+  $('code').oninput=e=>e.target.value=e.target.value.replace(/\D/g,'').slice(0,4);
+  $('join').onsubmit=e=>{e.preventDefault();enter('join',$('code').value,$('joinNick').value)};
+  if(!no)$('code').focus();
+}
+function leave(clear=true) {
+  currentPoll?.abort();modal.close();waiting(false);
+  if(clear)set('ticket-'+code,null);
+  if(code===get('code'))set('code',null);
+  room=null; token=null;code=null;
+  history.replaceState(null,'',location.pathname);
+  landing();
+}
+async function api(path, body, signal) {
+  const headers={'Accept':'application/json'};
+  if(token)headers.Authorization='Bearer '+token;
+  if(body)headers['Content-Type']='application/json';
+  const response=await fetch('api/'+path,{method:body?'POST':'GET',cache:'no-store',
+    body:body&&JSON.stringify(body),headers,signal:signal||AbortSignal.timeout(12000)});
+  let data;
+  try {data=await response.json()} catch {throw new Error('服务暂时不可用，请稍后重试')}
+  if(!response.ok)throw Object.assign(new Error(data.error||'请求失败'),{status:response.status});
+  return data;
+}
+async function enter(type,number,name) {
+  if(busy)return;
+  name=name.trim();
+  if(!name){toast('请先输入昵称');$(type==='create'?'nick':'joinNick').focus();return}
+  busy=true;
+  try {
+    const result=await api(type,{name,avatar,code:number});
+    modal.close();
+    nickname=name;token=result.token;code=result.room.code;
+    set('code',code);set('ticket-'+code,token);set('nickname',name);set('avatar',String(avatar));
+    history.replaceState(null,'','?room='+code);
+    update(result.room);beep(true);watch();
+  }catch(err){toast(err.message)}finally{busy=false}
+}
+function update(next) {
+  if(!next || (room && next.version<=room.version))return;
+  const prev=room;room=next;
+  if (prev?.phase!==room.phase || prev?.ballot?.id!==room.ballot?.id) window.scrollTo(0,0);
+  if(prev && (prev.phase!==room.phase || prev.hostId!==room.hostId))modal.close();
+  if(prev && (prev.players.length<room.players.length || (room.ballot?.revealed&&!prev.ballot?.revealed)))beep(true);
+  if(prev?.hostId && prev.hostId!==room.hostId && isHost())toast('你已成为房主');
+  render();
+}
+async function watch() {
+  currentPoll?.abort();
+  const ctrl=currentPoll=new AbortController();
+  while(!ctrl.signal.aborted&&token){
+    const ac=new AbortController(), abort=()=>ac.abort();
+    const timer=setTimeout(abort,24000);
+    ctrl.signal.addEventListener('abort',abort,{once:true});
+    try {
+      const query='room?code='+code+(room?'&since='+room.version:'');
+      const data=await api(query,null,ac.signal);
+      if(ctrl.signal.aborted)return;
+      waiting(false);update(data.room);
+    }catch(e){
+      if(ctrl.signal.aborted)return;
+      if(e.status===401||e.status===404){
+        const oldCode=code;leave();toast(e.message);
+        if(fromInvite&&oldCode===invite&&e.status===401)joinDialog(oldCode);
+        return;
+      }
+      waiting(true);
+      await new Promise(r=>setTimeout(r,e.status===429?7000:1600));
+    }finally{clearTimeout(timer);ctrl.signal.removeEventListener('abort',abort)}
+  }
+}
+window.addEventListener('online',()=>{if(token)watch()});
+document.addEventListener('visibilitychange',()=>{if(token&&!document.hidden)watch()});
+async function action(action,extras={}) {
+  if(busy||!room)return;
+  busy=true;
+  const session=token;
+  if(action==='leave')currentPoll?.abort();
+  try{
+    const data=await api('action',{code,action,...extras});
+    if(session!==token)return;
+    modal.close();
+    if(data.room)update(data.room);else leave();
+  }catch(e){
+    if(session!==token)return;
+    if([401,404].includes(e.status)) leave();
+    else if(action==='leave') watch();
+    toast(e.message);
+  }finally{busy=false}
+}
+function member(p,onTable) {
+  const owner=p.id===room.hostId, mine=p.id===room.me;
+  let status=owner?'房主':p.bot?'电脑':p.ready?'已准备':'待准备';
+  let state=p.ready?'yes':'';
+  if(onTable){
+    status=room.ballot.revealed?(p.choice==='A'?'继续':p.choice==='B'?'撤退':'旁观'):!p.active?'旁观':p.voted?'已选':'选择中';
+    state=room.ballot.revealed?(p.choice==='A'?'yes':p.choice==='B'?'no':''):p.voted?'yes':'';
+  }
+  if(!p.online&&(!onTable||!room.ballot.revealed)){status='离线';state=''}
+  const edit=isHost()&&(onTable||!mine);
+  const tag=edit?'button':'div';
+  return `<${tag} class="member" ${edit?`data-do="manage" data-id="${p.id}"`:''}>
+    ${avatarImg(p.avatar)}<div class="who"><b>${esc(p.name)}</b><small>${mine?'我 ':''}${owner&&onTable?'房主 ':''}${p.bot&&onTable?'电脑 ':''}${!p.online&&status!=='离线'?'离线':''}</small></div>
+    <span class="flag ${state}">${status}</span>
+    ${onTable?`<b class="points">${p.score}${i('gem',15)}</b>`:''}${edit?i(onTable?'pen':'more',16):''}
+  </${tag}>`;
+}
+function roomTitle() {
+  return `<div class="roomhead row"><div><small>房间号</small><strong>${code}</strong></div>
+    ${room.phase==='lobby'?`<button class="invite" data-do="invite">${i('qr',19)} 邀请伙伴</button>`:'<span class="subtle">同步亮牌</span>'}
+    <button class="bare" data-do="leave" aria-label="离开房间">${i('exit')}</button></div>`;
+}
+function lobby() {
+  const n=room.players.length, me=seat(room.me), ok=n>=2&&room.players.every(p=>p.online&&p.ready);
+  return `<section class="paper box lobby">${roomTitle()}
+    <div class="row sectiontitle"><h2>探险小队 <small>${n} / 8</small></h2>
+      ${isHost()&&n<8?`<button class="link" data-do="addBot">${i('bot',18)} 添加电脑</button>`:''}</div>
+    <div class="members">${room.players.map(p=>member(p,false)).join('')}</div>
+    ${n===1?`<button class="empty" data-do="invite">${i('plus')} 扫码或分享链接，邀请伙伴入座</button>`:''}
+    <div class="actionBar">
+      <div class="hint">${isHost()?(n<2?'等待伙伴加入，也可添加电脑试用':ok?'全员就绪，请备好实体牌组':'等待其他伙伴准备'):me.ready?'已准备，等待房主开桌':'准备好后，房主就能开桌'}</div>
+      ${isHost()?`<button class="btn amber" data-do="start" ${ok?'':'disabled'}>${i('compass')} 进入牌桌</button>`:
+        `<button class="btn ${me.ready?'green':'amber'}" data-do="ready">${i('check')} ${me.ready?'取消准备':'我准备好了'}</button>`}
+    </div></section>`;
+}
+function table() {
+  const b=room.ballot, me=seat(room.me);
+  const count=room.players.filter(p=>p.active).length, voted=room.players.filter(p=>p.active&&p.voted).length;
+  const a=room.players.filter(p=>p.choice==='A').length, d=room.players.filter(p=>p.choice==='B').length;
+  return `<section class="paper box table">${roomTitle()}
+    <div class="tablegrid"><div class="roster">
+    <div class="row sectiontitle"><h2>队员得分</h2>${isHost()?`<button data-do="reset" class="link">返回大厅</button>`:''}</div>
+    <div class="members">${room.players.map(p=>member(p,true)).join('')}</div>
+    <div class="hint">${isHost()?'点队员记分或调整参与名单':'房主负责记录分数及调整参与名单'}</div></div>
+    <div class="decision">
+    <div class="eyebrow">第 ${b.id} 次选择</div>
+    <h2>${b.revealed?'全员亮牌':!me.active?'本次旁观':b.mine?'已秘密选择':'决定去留'}</h2>
+    <div class="hint" aria-live="polite">${b.revealed?'继续 '+a+' 人 · 撤退 '+d+' 人':'已选 '+voted+' / '+count+' 人 · 全员选好后同时亮牌'}</div>
+    <div class="choices">${['A','B'].map(c=>`<button class="choice ${c} ${b.mine===c?'picked':''}" aria-pressed="${b.mine===c}" data-do="vote" data-id="${c}" ${b.revealed||!me.active?'disabled':''}>${i(c==='A'?'mountain':'tent',34)}${c==='A'?'继续':'撤退'}${b.mine===c?i('check',19):''}</button>`).join('')}</div>
+    ${isHost()?`<button class="${b.revealed?'btn amber':'link'}" data-do="next">${b.revealed?'下一次选择':'重新发起选择'}${i('arrow',18)}</button>`:
+    `<div class="hint">${b.revealed?'等待房主发起下一次选择':me.active?'揭晓前可以更改选择':'等待房主安排加入'}</div>`}
+    </div></div></section>`;
+}
+function render() {
+  document.body.className=room.phase==='table'?'playing':'inroom';
+  app.innerHTML=room.phase==='table'?table():lobby();
+}
+function manage(id) {
+  const p=seat(id);
+  if(!p||!isHost())return;
+  const title=esc(p.name);
+  if(room.phase==='lobby') {
+    show(title,`<div class="buttons">${!p.bot&&p.online?`<button class="btn green" data-do="transfer" data-id="${id}">转交房主</button>`:''}
+    <button class="btn outline" data-do="kick" data-id="${id}">移出房间</button></div>`);
+    return;
+  }
+  show(title,`<form class="form" id="score"><label for="total">总分</label>
+    <div class="stepper"><button class="bare" data-do="minus" type="button">−</button>
+    <input id="total" required type="text" inputmode="numeric" pattern="[0-9]{1,5}" maxlength="5" value="${p.score}">
+    <button class="bare" data-do="plus" type="button">+</button></div>
+    <button class="btn green">保存得分</button></form>
+    <hr><button class="link" data-do="participate" data-id="${p.id}">${p.active?'暂停参与':'恢复参与'}${i('arrow',17)}</button>
+    <p class="hint">${room.ballot.revealed?'名单将在下次选择时生效':'名单立即生效，可能触发亮牌'}</p>`);
+  $('score').onsubmit=e=>{
+    e.preventDefault();
+    if(!seat(id))return modal.close();
+    action('score',{target:id,delta:Number($('total').value)-seat(id).score});
+  };
+  $('total').onfocus=e=>e.target.select();
+}
+function confirmAction(title,desc,label,actionName,params={}) {
+  show(title,`<p class="explain">${desc}</p><button class="btn green" id="confirm">${label}</button>`);
+  $('confirm').onclick=()=>action(actionName,params);
+}
+async function inviteDialog() {
+  show('邀请伙伴',`<div class="share"><div id="qr"></div><h2>房间号　${code}</h2><p>扫码或打开邀请链接加入</p>
+    <button class="btn green" data-do="copy">${i('copy')} 复制邀请链接</button>
+    ${navigator.share?'<button data-do="share" class="link">分享给朋友</button>':''}</div>`);
+  try {
+    const {qrcode}=await import('./vendor/qr.mjs');
+    const qr=qrcode(0,'M');qr.addData(url());qr.make();
+    if($('qr'))$('qr').innerHTML=qr.createSvgTag({cellSize:5,margin:15,scalable:true});
+  }catch {if($('qr'))$('qr').textContent='请用链接或房间号邀请'}
+}
+const events={
+  create:()=>enter('create',null,nickname),join:()=>joinDialog(),
+  random:()=>{nickname=randomName();$('nick').value=nickname},
+  help:()=>$('help').click(),close:()=>modal.close(),
+  avatar:()=>show('选择头像',`<div class="avatars">${animals.map((a,n)=>`<button class="pick ${n===avatar?'selected':''}" data-do="pick" data-id="${n}">${avatarImg(n)}</button>`).join('')}</div>`),
+  pick:id=>{avatar=+id;set('avatar',id);modal.close();landing()},
+  leave:()=>confirmAction('离开房间？','主动离开将释放你的座位和当前分数。','确认离开','leave'),
+  ready:()=>action('ready',{ready:!seat(room.me).ready}),
+  start:()=>action('start'), addBot:()=>action('addBot'), manage,invite:inviteDialog,
+  kick:id=>confirmAction('移出房间？',`将 ${esc(seat(id)?.name)} 从小队移出。`,'确认移出','kick',{target:id}),
+  transfer:id=>confirmAction('转交房主？',`将由 ${esc(seat(id)?.name)} 管理本房间。`,'确认转交','transfer',{target:id}),
+  vote:choice=>action('vote',{choice,ballotId:room.ballot.id}),
+  reset:()=>confirmAction('返回大厅？','所有人的得分将清零，房间和座位保留。','清分并返回','reset'),
+  next:()=>room.ballot.revealed?action('newBallot',{ballotId:room.ballot.id}):confirmAction('重新选择？','本次选择将作废，分数保留。','重新选择','newBallot',{ballotId:room.ballot.id}),
+  participate:id=>seat(id)?action('participate',{target:id,active:!seat(id).active}):modal.close(),
+  minus:()=>$('total').value=Math.max(0,(Number($('total').value)||0)-1),
+  plus:()=>$('total').value=Math.min(99999,(Number($('total').value)||0)+1),
+  share:async()=>{try{await navigator.share({title:'印加宝藏 · 联机助手',text:'一起来玩，房间号 '+code,url:url()})}catch{}},
+  copy:async()=>{try{await navigator.clipboard.writeText(url());toast('邀请链接已复制')}catch{
+    show('长按复制链接',`<input id="copyText" readonly value="${esc(url())}">`);$('copyText').select()
+  }}
+};
+document.addEventListener('click',e=>{
+  const btn=e.target.closest('button[data-do]');
+  if(!btn||btn.disabled)return;
+  beep();events[btn.dataset.do]?.(btn.dataset.id);
+});
+if(token&&/^\d{4}$/.test(code)){watch()}
+else {landing();if(fromInvite)joinDialog(invite)}

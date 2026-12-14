@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="88" height="88" viewBox="0 0 88 88">
+<defs>
+<g id="beam" fill="#e8a642" stroke="#663a1e" stroke-width="2" stroke-linejoin="round">
+<path d="M39 18 44 2 49 18 44 24Z"/><path d="m51 19 7-9-1 12-5 1Z" fill="#f4c063"/>
+</g>
+<g id="quad"><use href="#beam"/><use href="#beam" transform="rotate(45 44 44)"/></g>
+</defs>
+<use href="#quad"/><use href="#quad" transform="rotate(90 44 44)"/><use href="#quad" transform="rotate(180 44 44)"/><use href="#quad" transform="rotate(270 44 44)"/>
+<circle cx="44" cy="44" r="25.5" fill="#df8c38" stroke="#563422" stroke-width="2.6"/>
+<circle cx="44" cy="44" r="22" fill="#ffda78" stroke="#63361a" stroke-width="1.7"/>
+<path fill="#145751" stroke="#63361a" stroke-width="1.8" d="m44 25 17 15v11L44 63 27 51V40Z"/>
+<path fill="#f4b246" d="M44 30 55 41v9l-11 9-11-9v-9Z"/>
+<path d="m44 35 6 10-6 9-6-9Z" fill="#863f26"/><path d="m44 39 3 6-3 5-3-5Z" fill="#fff9cd"/>
+</svg>
