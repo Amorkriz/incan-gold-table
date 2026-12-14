@@ -12,7 +12,7 @@ const ONLINE = 40_000;
 const HOST_GRACE = 90_000;
 const ROOM_TTL = 2 * 60 * 60 * 1000;
 const MAX_JSON_BYTES = 8 * 1024;
-const NUMBERS = Array.from({ length: 20 }, (_, i) => String(i + 1));
+const MAX_SCORE = 99_999;
 const BOT_NAMES = ['松露', '羽毛', '山雀', '风铃', '琥珀', '阿布', '星芒', '椰子'];
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -127,8 +127,8 @@ function addPlayer(room, { name, avatar }, token) {
 // Keep the original labels separate from the secret permutation. Repeated labels
 // represent distinct physical cards, and a restored table retains its exact order.
 function makeDeck(mode, cards) {
-  check(['numbers', 'custom', 'none'].includes(mode), 400, 'BAD_DECK', '请选择有效的牌组。');
-  let labels = mode === 'numbers' ? NUMBERS : [];
+  check(['custom', 'none'].includes(mode), 400, 'BAD_DECK', '请选择有效的牌组。');
+  let labels = [];
   if (mode === 'custom') {
     check(Array.isArray(cards) && cards.length >= 1 && cards.length <= 100,
       400, 'BAD_DECK', '自定义牌组需要 1～100 张牌。');
@@ -196,6 +196,7 @@ function designate(room, next) {
 }
 function reset(room) {
   room.phase = 'lobby';
+  if (room.deck.mode === 'numbers') room.deck = makeDeck('none');
   room.deck.order = [];
   room.deck.dealt = 0;
   for (const p of room.players) {
@@ -219,7 +220,21 @@ function depart(room, member) {
     revealIfReady(room);
   }
 }
-function act(room, me, { action, ready, target, choice, ballotId, delta, active, mode, cards, redraw }) {
+function splitScore(room, { version, amount, targets }) {
+  check(version === room.version, 409, 'STALE_VERSION', '房间已更新，请核对名单与分数后重新提交。');
+  check(Number.isInteger(amount) && amount >= 1 && amount <= MAX_SCORE,
+    400, 'BAD_AMOUNT', '待分配分数须为 1 至 99999 的整数。');
+  check(Array.isArray(targets) && targets.length > 0 && targets.length <= room.players.length &&
+    new Set(targets).size === targets.length, 400, 'BAD_TARGETS', '请选择玩家，名单不能重复。');
+  const recipients = room.players.filter(p => targets.includes(p.id));
+  check(recipients.length === targets.length, 400, 'BAD_TARGETS', '名单中有无效玩家。');
+  const share = Math.floor(amount / recipients.length);
+  check(recipients.every(p => p.score + share <= MAX_SCORE), 400, 'BAD_SCORE', '分配后有玩家总分超过 99999。');
+  // Commit only after validating everyone. The unassigned remainder stays unallocated.
+  for (const p of recipients) p.score += share;
+}
+function act(room, me, body) {
+  const { action, ready, target, choice, ballotId, delta, active, mode, cards, redraw } = body;
   const lobby = () => check(room.phase === 'lobby', 409, 'STARTED', '请先返回大厅。');
   const table = () => check(room.phase === 'table', 409, 'NOT_STARTED', '请先进入桌面。');
   const host = () => check(me.id === room.hostId, 403, 'HOST_ONLY', '只有房主可以进行此操作。');
@@ -309,7 +324,7 @@ function act(room, me, { action, ready, target, choice, ballotId, delta, active,
       host(); table();
       check(ballotId === room.ballotId, 409, 'STALE_BALLOT', '表决已更新，请刷新后再试。');
       const deck = mode === undefined ? room.deck : makeDeck(mode, cards);
-      check(deck.mode !== 'none', 409, 'NO_DECK', '请先选择要使用的牌组。');
+      check(deck.mode === 'custom', 409, 'NO_DECK', '请先选择要使用的牌组。');
       dealFirst(deck);
       room.deck = deck;
       for (const p of room.players) p.active = true;
@@ -319,9 +334,13 @@ function act(room, me, { action, ready, target, choice, ballotId, delta, active,
     case 'score':
       host(); table();
       check(player, 400, 'BAD_TARGET', '请选择要计分的玩家。');
-      check(Number.isInteger(delta) && player.score + delta >= 0 && player.score + delta <= 99999,
+      check(Number.isInteger(delta) && player.score + delta >= 0 && player.score + delta <= MAX_SCORE,
         400, 'BAD_SCORE', '分数须为 0 至 99999 的整数。');
       player.score += delta;
+      break;
+    case 'splitScore':
+      host(); table();
+      splitScore(room, body);
       break;
     case 'reset':
       host();
@@ -349,6 +368,7 @@ export function createApp({
         if (now() - room.touched >= ROOM_TTL) continue;
         // Rooms created before the deck feature keep their original no-card flow.
         room.deck ??= { ...makeDeck('none'), legacy: true };
+        if (room.phase === 'lobby' && room.deck.mode === 'numbers') room.deck = makeDeck('none');
         room.version++;
         for (const p of room.players) p.online = p.bot;
         rooms.set(room.code, room);
@@ -460,7 +480,10 @@ export function createApp({
     if (!creating) check(typeof code === 'string' && /^\d{4}$/.test(code), 400, 'BAD_CODE', '请输入四位房间号。');
     const time = now();
     const room = creating
-      ? { code: allocateCode(), version: 0, hostId: null, phase: 'lobby', players: [], touched: time, deck: makeDeck('numbers') }
+      ? {
+          code: allocateCode(), version: 0, hostId: null, phase: 'lobby', players: [], touched: time,
+          deck: body.cards === undefined ? makeDeck('none') : makeDeck('custom', body.cards)
+        }
       : rooms.get(code);
     if (!room || time - room.touched >= ROOM_TTL) throw missing();
     if (creating || path === '/api/join') {

@@ -1,4 +1,4 @@
-import { board, hasDeck, deckSummary, editDeck, openHistory } from './deck.js';
+import { board, hasDeck, deckSummary, editDeck, openHistory, readCards, zoomCard } from './deck.js';
 import { icon as i } from './icons.js';
 const $ = id => document.getElementById(id);
 const app = $('app'), modal = $('modal');
@@ -40,12 +40,12 @@ paintSound();
 $('help').innerHTML=i('help');
 $('sound').onclick=()=>{ sound=!sound;set('sound',sound?'on':'off');paintSound();beep();toast(sound?'音效已开启':'已静音') };
 $('help').onclick=()=>show('使用说明',`<div class="guide">
-  <p>非官方联机助手。可以直接在线发牌。默认提供数字示例牌，也可以导入你自己的牌组。牌面效果和得分由玩家结算。</p>
+  <p>非官方联机助手。导入自己的牌组即可在线发牌。由玩家判断牌面效果，房主可一键平分或单独记分。</p>
   <h3>01　集合</h3><p>一人创建房间，其他人扫码或通过链接加入。房间号仅与伙伴分享。电脑伙伴会随机选择，适合测试。</p>
-  <h3>02　线上发牌</h3><p>房主点「设置牌组」，选择自定义并粘贴牌名或导入文本文件。开桌时自动发第一张，之后每回合从剩余牌里随机发一张，所有人看到的牌相同。</p>
+  <h3>02　线上发牌</h3><p>房主点「设置牌组」，粘贴牌名或导入文本文件。勾选「设为本机新房间的默认牌组」，下次建房会自动载入。开桌时自动发第一张，之后每回合从剩余牌里随机发一张，所有人看到的牌相同。</p>
   <h3>03　同时亮牌</h3><p>选好「继续」或「撤退」，所有参与者都选好后同时公开。揭晓前可改选。</p>
-  <p>全员亮牌后，房主点「下一回合」就会发下一张。也可开启「自动发牌」，在房主页面保持打开且没有弹窗时，亮牌 5 秒后发下一张。牌堆用完后需重新洗牌。</p>
-  <h3>04　记分和参与</h3><p>房主点玩家可记分或暂停其参与，分数全桌可见。正在暗选时名单调整立即生效，亮牌后调整则下次生效。返回大厅会清空分数。</p>
+  <p>有牌组时，开桌默认开启「自动发牌」。房主页面保持在前台、没有弹窗且有真人参与时，亮牌 5 秒后发下一张。房主也可关闭开关，手动点「下一回合」。发完后需重新洗牌。</p>
+  <h3>04　记分和参与</h3><p>房主可点「平分记分」，填入总额并选人，确认后每人获得相同整数分，余数不计入。点玩家可单独记分或暂停其参与。全桌能查看得分汇总。正在暗选时名单调整立即生效，亮牌后调整则下次生效。返回大厅会清空分数。</p>
   <p>刷新页面可重连。所有人断线两小时后，房间自动清理。</p>
   <a href="https://zh.boardgamearena.com/gamepanel?game=incangold" target="_blank" rel="noopener noreferrer">在 Board Game Arena 在线游玩 ↗</a>
   <a href="https://github.com/Amorkriz/incan-gold-table" target="_blank" rel="noopener noreferrer">查看开源代码 ↗</a></div>`);
@@ -69,7 +69,13 @@ function waiting(status) {
   $('status').hidden=!status;
   $('status').textContent=status?'网络中断，正在重连…':'';
 }
+function defaultCards() {
+  if(get('defaultDeck')==='yes'){
+    try{return readCards(get('savedDeck')||'')}catch{return undefined}
+  }
+}
 function landing() {
+  const cards=defaultCards();
   document.body.className='entry';
   app.innerHTML=`<section class="paper home">
     <img class="sun" src="sun.svg" alt="">
@@ -86,6 +92,7 @@ function landing() {
     <button class="btn amber" data-do="create">${i('plus',24)} 创建房间</button>
     <button class="btn green" data-do="join">${i('enter',23)} 加入房间</button>
     </div>
+    ${cards?`<div class="savedHint">默认牌组 · ${cards.length} 张<button data-do="forgetDeck" class="link">清除</button></div>`:''}
     <button class="footlink" data-do="help">${i('group',17)} 2–8 人 <span>·</span> 随机发牌 ${i('help',15)}</button>
   </section>`;
   $('nick').oninput=e=>nickname=e.target.value;
@@ -126,7 +133,9 @@ async function enter(type,number,name) {
   if(!name){toast('请先输入昵称');$(type==='create'?'nick':'joinNick').focus();return}
   busy=true;
   try {
-    const result=await api(type,{name,avatar,code:number});
+    const cards=type==='create'?defaultCards():undefined;
+    const result=await api(type,{name,avatar,code:number,cards});
+    if(type==='create'&&get('defaultDeck')==='yes'&&!cards)toast('默认牌组无法读取，请重新设置');
     modal.close();
     nickname=name;token=result.token;code=result.room.code;
     set('code',code);set('ticket-'+code,token);set('nickname',name);set('avatar',String(avatar));
@@ -138,13 +147,16 @@ function update(next) {
   if(!next || (room && next.version<=room.version))return;
   const prev=room;room=next;
   if (prev?.phase!==room.phase || prev?.ballot?.id!==room.ballot?.id) window.scrollTo(0,0);
+  if(prev && prev.phase!==room.phase)$('toast').classList.remove('on');
   if(prev && (prev.phase!==room.phase || prev.hostId!==room.hostId))modal.close();
   if(prev && (prev.players.length<room.players.length || (room.ballot?.revealed&&!prev.ballot?.revealed)))beep(true);
   if(prev?.hostId && prev.hostId!==room.hostId && isHost())toast('你已成为房主');
   if(!isHost()||room.phase!=='table'||!hasDeck(room.deck))autoDeal=false;
+  else if(prev && (prev.phase==='lobby'||!hasDeck(prev.deck)))autoDeal=true;
+  if(modal.open && $('standings'))$('standings').innerHTML=ranking();
   const fresh=room.phase==='table' && (!prev?.ballot || room.deck?.history.length!==prev.deck?.history.length ||
     (room.ballot.id!==prev.ballot.id && prev.ballot.revealed));
-  if(fresh && $('historyList') && modal.open)modal.close();
+  if(fresh && ($('historyList') || modal.querySelector('.largeCard')) && modal.open)modal.close();
   render();
   if(fresh)document.querySelector('.drawCard')?.classList.add('dealt');
 }
@@ -224,7 +236,7 @@ function lobby() {
     ${n===1?`<button class="empty" data-do="invite">${i('plus')} 扫码或分享链接，邀请伙伴入座</button>`:''}
     <div class="actionBar">
       <div class="hint">${isHost()?(n<2?'等待伙伴加入，也可添加电脑试用':ok?(hasDeck(room.deck)?'全员就绪，开桌时自动发第一张':'全员就绪，可开桌暗选'):'等待其他伙伴准备'):me.ready?'已准备，等待房主开桌':'准备好后，房主就能开桌'}</div>
-      ${isHost()?`<button class="btn amber" data-do="start" ${ok?'':'disabled'}>${i('compass')} ${hasDeck(room.deck)?'开桌发牌':'进入牌桌'}</button>`:
+      ${isHost()?`<button class="btn amber" data-do="start" ${ok?'':'disabled'}>${i('compass')} ${hasDeck(room.deck)?'开桌发牌':'开桌 · 仅暗选'}</button>`:
         `<button class="btn ${me.ready?'green':'amber'}" data-do="ready">${i('check')} ${me.ready?'取消准备':'我准备好了'}</button>`}
     </div></section>`;
 }
@@ -236,7 +248,10 @@ function table() {
     <div class="tablegrid"><div class="roster">
     <div class="row sectiontitle"><h2>队员得分</h2>${isHost()?`<button data-do="reset" class="link">返回大厅</button>`:''}</div>
     <div class="members">${room.players.map(p=>member(p,true)).join('')}</div>
-    <div class="hint">${isHost()?'点队员记分或调整参与名单':'房主负责记录分数及调整参与名单'}</div></div>
+    <div class="scoreTools">
+      ${isHost()?`<button class="link" data-do="split">${i('gem',17)} 平分记分</button>`:''}
+      <button class="link" data-do="standings">${i('group',17)} 得分汇总</button>
+    </div></div>
     <div class="decision">
     ${hasDeck(room.deck)?board(room.deck):`<div class="eyebrow">第 ${b.id} 次选择</div>`}
     <h2>${b.revealed?'全员亮牌':!me.active?'本次旁观':b.mine?'已秘密选择':'决定去留'}</h2>
@@ -315,6 +330,57 @@ function manage(id) {
   };
   $('total').onfocus=e=>e.target.select();
 }
+function ranking() {
+  const sorted=[...room.players].sort((a,b)=>b.score-a.score);
+  const total=sorted.reduce((sum,p)=>sum+p.score,0);
+  let rank=0;
+  const lines=sorted.map((p,index)=>{
+    if(p.score!==sorted[index-1]?.score)rank=index+1;
+    return `<li class="${rank===1?'leader':''}"><small>${rank}</small>${avatarImg(p.avatar)}<span>${esc(p.name)}</span><strong>${p.score} 分</strong></li>`;
+  });
+  return `<p class="trailInfo">${sorted.length} 人 · 共 ${total} 分</p><ol class="ranks">${lines.join('')}</ol>`;
+}
+
+function split() {
+  const original=room;
+  const label=room.deck.current||'';
+  const amount=/^[1-9][0-9]{0,4}$/.test(label)?label:'';
+  show('平分记分',`<form id="split">
+    <label for="amount">待分配总分</label>
+    <input type="text" inputmode="numeric" maxlength="5" pattern="[0-9]{1,5}" required id="amount" value="${amount}" placeholder="输入总分">
+    <div class="recipients">${room.players.map(p=>`<label><input type="checkbox" value="${p.id}" ${p.active?'checked':''}>${avatarImg(p.avatar)}<span>${esc(p.name)}</span><small>${p.score} 分</small></label>`).join('')}</div>
+    <p id="splitPreview" role="status"></p>
+    <button type="submit" class="btn green" id="applySplit">确认加分</button>
+  </form>`);
+  const form=$('split'), input=$('amount');
+  const chosen=()=>[...form.querySelectorAll('input:checked')].map(el=>el.value);
+  function preview() {
+    const n=chosen().length;
+    const value=Number(input.value);
+    const ok=/^[0-9]{1,5}$/.test(input.value)&&value>0;
+    $('splitPreview').textContent=!n?'请至少选一位队员':!ok?`已选 ${n} 人，请输入正整数`:
+      `${n} 人平分 · 每人 ${Math.floor(value/n)} 分 · 余 ${value%n} 分未计入`;
+    $('applySplit').disabled=!ok||n===0||value<n;
+  }
+  form.oninput=preview;
+  preview();
+  form.onsubmit=async e=>{
+    e.preventDefault();
+    if($('applySplit').disabled)return;
+    // Other players can vote while this dialog is open. Only accept a new
+    // version if the roster, active seats, scores and ballot still match.
+    if(room.ballot.id!==original.ballot.id || room.players.length!==original.players.length ||
+        original.players.some(p=>p.score!==seat(p.id)?.score||p.active!==seat(p.id)?.active)){
+      modal.close();
+      toast('名单或得分有变化，请重新打开平分记分');
+      return;
+    }
+    const amount=Number(input.value), targets=chosen();
+    if(await action('splitScore',{amount,targets,version:room.version}))
+      toast(`已为 ${targets.length} 人各加 ${Math.floor(amount/targets.length)} 分，余 ${amount%targets.length} 分未计入`);
+  };
+}
+
 function confirmAction(title,desc,label,actionName,params={}) {
   show(title,`<p class="explain">${desc}</p><button class="btn green" id="confirm">${label}</button>`);
   $('confirm').onclick=()=>action(actionName,params);
@@ -332,6 +398,12 @@ async function inviteDialog() {
 const events={
   deck:()=>editDeck(room,{show,toast,action,get,set}),
   history:()=>openHistory(room.deck,show),
+  zoom:()=>zoomCard(room.deck,show),
+  forgetDeck:()=>{
+    show('清除默认牌组？','<p class="explain">这会删除此浏览器保存的牌名列表。已创建的房间不受影响。</p><button class="btn green" id="forget">确认清除</button>');
+    $('forget').onclick=()=>{set('savedDeck',null);set('defaultDeck',null);modal.close();landing()};
+  },
+  split,standings:()=>show('得分汇总',`<div id="standings">${ranking()}</div>`),
   auto:()=>{autoDeal=!autoDeal;render();toast(autoDeal?'亮牌 5 秒后自动发下一张':'已切换为房主手动推进')},
 
   create:()=>enter('create',null,nickname),join:()=>joinDialog(),

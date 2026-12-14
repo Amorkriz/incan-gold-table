@@ -125,3 +125,47 @@
  .stackLinks small{font-size:12px}
  .historyBtn svg{display:none}
 }
+
+/* Illustrated cards and tap-to-enlarge view */
+.openCard{cursor:zoom-in;border-radius:9px}
+.largeCard{width:min(225px,43dvh,90%);container-type:inline-size;margin:0 auto 20px}
+.drawCard.illustrated{display:flex;flex-direction:column;justify-content:center;gap:1cqw;padding-bottom:3cqw;font-size:18cqw;line-height:1.1}
+.drawCard.illustrated img{width:60cqw;height:49cqw;object-fit:contain}
+.drawCard.illustrated b{max-width:100%;color:#163f37;text-shadow:0 1px 2px #fffbe5,0 -1px 2px #fffbe5}
+.drawCard.illustrated.num{font-size:26cqw}
+.drawCard.illustrated.num img{width:54cqw;height:44cqw}
+.drawCard.illustrated.compact{font-size:13cqw}
+.artKey,.savedHint,.scoreTools{display:flex;align-items:center;justify-content:center;gap:12px;font-size:13px;color:var(--muted)}
+.artKey{font-size:12px;gap:2px;margin-top:8px;border-radius:9px;background:#f7e9c9;padding:6px 0}
+.trail li img,.artKey img{width:32px;height:27px;object-fit:contain;flex:none}
+.artKey img{margin-left:7px}
+.savedHint{margin-top:8px}
+.savedHint button{font-size:13px}
+.savedHint+.footlink{margin:0}
+.scoreTools{gap:22px;margin-top:12px}
+.scoreTools button{flex:1;background:#e3ecd6;border-radius:10px;border:1px solid #b3caac}
+.scoreTools button:only-child{flex:0 1 55%}
+.scoreTools button[data-do=split]{background:#f6e5bc;color:#834422;border-color:#d5b77c}
+#amount{margin:6px 0 10px;font-variant-numeric:tabular-nums}
+.recipients,.ranks{display:grid;gap:6px;margin:0;padding:0}
+.ranks{margin-top:15px}
+.recipients label,.ranks li{display:flex;align-items:center;gap:10px;font-size:15px;color:var(--ink);min-width:0;min-height:48px;border-radius:10px;padding:7px 10px;background:#fffaf0;border:1px solid #e0cfaa}
+.recipients label{cursor:pointer}
+.recipients label:has(:checked),.ranks li.leader{background:#e4efd8;border-color:#9cbe99}
+.recipients input{width:18px;height:18px;accent-color:var(--jade);margin:0;flex-shrink:0}
+.recipients .face,.ranks .face{width:30px;height:30px;flex-shrink:0}
+.recipients span,.ranks span{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.recipients small,.ranks strong{white-space:nowrap}
+.ranks small{min-width:14px;font-weight:600;text-align:center}
+#splitPreview{font-size:14px;font-weight:600;line-height:1.6;text-align:center;padding:14px 0;color:#755126}
+#applySplit{margin-bottom:6px}
+@media(max-width:740px){
+ .scoreTools{margin-top:10px;gap:12px}
+ .scoreTools button{font-size:14px}
+}
+@media(max-width:370px){
+ .artKey img{width:24px;height:20px;margin-left:3px}
+ .artKey{font-size:11px}
+ .scoreTools{gap:8px}
+ .recipients label,.ranks li{gap:7px;padding-inline:8px}
+}

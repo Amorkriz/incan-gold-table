@@ -334,11 +334,13 @@ test('重启保留分数与已提交选项，未揭晓投票仅原玩家可见',
   await second.stop();
 });
 
-test('默认数字牌从 1 到 20 不放回，重选不换牌，抽完拒绝继续发牌', async t => {
-  const { create, act, poll } = await serve(t);
-  const a = await create();
+test('创建时可附带自定义牌，不放回抽取，重选不换牌，抽完拒绝继续发牌', async t => {
+  const { api, act, poll } = await serve(t);
+  const cards = ['松', '竹', '梅', '兰'];
+  const a = await api('create', { name: '玩家', avatar: 3, cards });
+  assert.equal(a.room.players[0].avatar, 3);
   assert.deepEqual(a.room.deck, {
-    mode: 'numbers', total: 20, remaining: 20, history: [], current: null, cards: null,
+    mode: 'custom', total: cards.length, remaining: cards.length, history: [], current: null, cards,
   });
   await act(a, 'addBot');
   const first = (await act(a, 'start')).room;
@@ -347,14 +349,14 @@ test('默认数字牌从 1 到 20 不放回，重选不换牌，抽完拒绝继�
   assert.notEqual(retry.room.ballot.id, first.ballot.id);
   let room = retry.room;
   const history = [];
-  for (let i = 1; i <= 20; i++) {
+  for (let i = 1; i <= cards.length; i++) {
     history.push(room.deck.current);
     assert.deepEqual(room.deck.history, history);
-    assert.equal(room.deck.remaining, 20 - i);
+    assert.equal(room.deck.remaining, cards.length - i);
     const ballotId = room.ballot.id;
     const voted = await act(a, 'vote', { ballotId, choice: 'A' });
     assert.equal(voted.room.ballot.revealed, true);
-    if (i === 20) {
+    if (i === cards.length) {
       const result = await act(a, 'newBallot', { ballotId }, 409);
       assert.equal(result.reason, 'DECK_EMPTY');
       assert.deepEqual((await poll(a)).room, voted.room);
@@ -363,7 +365,7 @@ test('默认数字牌从 1 到 20 不放回，重选不换牌，抽完拒绝继�
       await act(a, 'newBallot', { ballotId }, 409);
     }
   }
-  assert.deepEqual(history.sort((a, b) => a - b), Array.from({ length: 20 }, (_, i) => String(i + 1)));
+  assert.deepEqual(history.sort(), [...cards].sort());
 });
 
 test('自定义牌可重复，仅房主可见输入列表，桌面不泄露洗牌顺序', async t => {
@@ -377,7 +379,7 @@ test('自定义牌可重复，仅房主可见输入列表，桌面不泄露洗�
   assert.equal((await poll(b)).room.deck.cards, null);
   await act(b, 'ready', { ready: true });
   let room = (await act(a, 'start')).room;
-  await act(a, 'setDeck', { mode: 'numbers' }, 409);
+  await act(a, 'setDeck', { mode: 'none' }, 409);
   await act(b, 'shuffle', { ballotId: room.ballot.id }, 403);
   await act(b, 'newBallot', { ballotId: room.ballot.id }, 403);
   const guest = (await poll(b)).room;
@@ -408,7 +410,8 @@ test('自定义牌可重复，仅房主可见输入列表，桌面不泄露洗�
   await act(a, 'shuffle', { ballotId }, 409);
   const lobby = (await act(a, 'reset')).room;
   assert.deepEqual(lobby.deck, setup.room.deck);
-  assert.deepEqual((await act(a, 'setDeck', { mode: 'numbers' })).room.deck, a.room.deck);
+  await act(a, 'setDeck', { mode: 'numbers' }, 400);
+  assert.deepEqual((await act(a, 'setDeck', { mode: 'none' })).room.deck, a.room.deck);
 });
 
 test('校验牌组模式、牌数、单张长度及 8 KiB 请求限制，失败不改变设置', async t => {
@@ -431,6 +434,7 @@ test('无发牌模式支持多次表决且没有牌堆耗尽限制', async t => 
   const { create, act } = await serve(t);
   const a = await create();
   const empty = { mode: 'none', total: 0, remaining: 0, history: [], current: null, cards: null };
+  assert.deepEqual(a.room.deck, empty);
   assert.deepEqual((await act(a, 'setDeck', { mode: 'none' })).room.deck, empty);
   await act(a, 'addBot');
   let room = (await act(a, 'start')).room;
@@ -444,7 +448,10 @@ test('无发牌模式支持多次表决且没有牌堆耗尽限制', async t => 
 });
 
 test('表决重选与最后一票冲突时不换牌，换轮必须携带当前表决号', async t => {
-  const { a, b, act, poll, room } = await openTable(t);
+  const { a, b, act, poll, room: initial } = await openTable(t);
+  const { room } = await act(a, 'shuffle', {
+    ballotId: initial.ballot.id, mode: 'custom', cards: ['云', '山', '海']
+  });
   const ballotId = room.ballot.id;
   await act(a, 'newBallot', {}, 409);
   await act(a, 'newBallot', { ballotId, redraw: true }, 409);
@@ -461,7 +468,7 @@ test('表决重选与最后一票冲突时不换牌，换轮必须携带当前�
   await act(a, 'newBallot', {}, 409);
   const next = (await act(a, 'newBallot', { ballotId: nextId, redraw: true })).room;
   assert.equal(next.deck.history.length, 2);
-  assert.deepEqual((await poll(b)).room.deck, next.deck);
+  assert.deepEqual((await poll(b)).room.deck, { ...next.deck, cards: null });
   await act(a, 'newBallot', { ballotId: nextId, redraw: true }, 409);
   assert.deepEqual((await poll(a)).room, next);
 });
@@ -474,7 +481,7 @@ test('桌面更换牌组只限房主，洗牌失败保留整桌状态，成功�
   await act(a, 'score', { target: a.room.me, delta: 17 });
   const before = await act(a, 'participate', { target: b.room.me, active: false });
   await act(b, 'shuffle', replace, 403);
-  await act(a, 'shuffle', { mode: 'numbers' }, 409);
+  await act(a, 'shuffle', { mode: 'custom', cards }, 409);
   await act(a, 'shuffle', { ...replace, cards: [] }, 400);
   assert.deepEqual((await poll(a)).room, before.room);
   const changed = (await act(a, 'shuffle', replace)).room;
@@ -484,10 +491,8 @@ test('桌面更换牌组只限房主，洗牌失败保留整桌状态，成功�
   assert.ok(changed.players.every(p => p.active));
   assert.equal(changed.players[0].score, 17);
   await act(a, 'shuffle', replace, 409);
-  const numbers = (await act(a, 'shuffle', { mode: 'numbers', ballotId: changed.ballot.id })).room;
-  assert.equal(numbers.deck.remaining, 19);
-  assert.equal(numbers.deck.cards, null);
-  assert.equal(numbers.players[0].score, 17);
+  await act(a, 'shuffle', { mode: 'numbers', ballotId: changed.ballot.id }, 400);
+  assert.deepEqual((await poll(a)).room, changed);
 });
 
 test('重启保留自定义牌、历史和未发牌的实际顺序', async t => {
@@ -530,9 +535,95 @@ test('旧快照保留大厅和桌面的无牌操作，直到房主主动启用�
     assert.equal(room.deck.current, null);
     const ballotId = room.ballot.id;
     await second.act(host, 'shuffle', { ballotId }, 409);
-    const result = await second.act(host, 'shuffle', { ballotId, mode: 'numbers' });
-    assert.equal(result.room.deck.remaining, 19);
+    const result = await second.act(host, 'shuffle', { ballotId, mode: 'custom', cards: ['甲', '乙'] });
+    assert.equal(result.room.deck.remaining, 1);
     await second.act(host, 'newBallot', {}, 409);
   }
+  await second.stop();
+});
+
+test('批量加分只平分给选中的成员，保留未参与者资格、牌序及表决，重复请求不再加分', async t => {
+  const { a, b, act, poll, room } = await openTable(t);
+  const deck = await act(a, 'shuffle', { ballotId: room.ballot.id, mode: 'custom', cards: ['云', '雨'] });
+  await act(a, 'participate', { target: b.room.me, active: false });
+  const { room: before } = await act(a, 'vote', { ballotId: deck.room.ballot.id, choice: 'A' });
+  const split = { version: before.version, amount: 11, targets: [a.room.me, b.room.me] };
+  const { room: after } = await act(a, 'splitScore', split);
+  assert.equal(after.players[1].active, false);
+  assert.deepEqual(after.players.map(p => p.score), [5, 5, 0]);
+  assert.deepEqual(after.deck, before.deck);
+  assert.deepEqual(after.ballot, before.ballot);
+  assert.equal((await act(a, 'splitScore', split, 409)).reason, 'STALE_VERSION');
+  assert.deepEqual((await poll(b)).room.players, after.players);
+});
+
+test('批量加分仅限开桌后的房主，校验名单、金额及房间版本', async t => {
+  const { create, enter, act, poll } = await serve(t);
+  const a = await create();
+  const b = await enter(a.room.code, '小荷');
+  const targets = [a.room.me, b.room.me];
+  await act(a, 'splitScore', { version: b.room.version, targets, amount: 2 }, 409);
+  await act(b, 'ready', { ready: true });
+  const { room } = await act(a, 'start');
+  const split = { version: room.version, targets, amount: 2 };
+  await act(b, 'splitScore', split, 403);
+  assert.equal((await act(a, 'splitScore', { targets, amount: 2 }, 409)).reason, 'STALE_VERSION');
+  for (const amount of [0, -1, 1.5, '2', 100000]) await act(a, 'splitScore', { ...split, amount }, 400);
+  for (const invalid of [[], null, a.room.me, [a.room.me, a.room.me], [a.room.me, 'missing']]) {
+    await act(a, 'splitScore', { ...split, targets: invalid }, 400);
+  }
+  assert.deepEqual((await poll(a)).room, room);
+});
+
+test('任一成员分数溢出时整笔批量加分都不生效', async t => {
+  const { a, b, act, poll, room } = await openTable(t);
+  const { room: full } = await act(a, 'splitScore', { version: room.version, amount: 99999, targets: [b.room.me] });
+  assert.equal(full.players[1].score, 99999);
+  await act(a, 'splitScore', { version: full.version, amount: 2, targets: [a.room.me, b.room.me] }, 400);
+  assert.deepEqual((await poll(a)).room, full);
+});
+
+test('建房时拒绝无效牌组或昵称，不留下空房间，保存自定义设置', async t => {
+  const dataDir = await temp(t);
+  const first = await serve(t, { dataDir });
+  for (const cards of [null, [], ['空', ''], ['过'.repeat(33)], Array(101).fill('甲')]) {
+    await first.api('create', { name: '房主', cards }, null, 400);
+  }
+  const cards = ['月', '星', '星'];
+  await first.api('create', { name: '', cards }, null, 400);
+  const host = await first.api('create', { name: '房主', cards });
+  await first.stop();
+  const saved = JSON.parse(await readFile(join(dataDir, 'rooms.snapshot'), 'utf8'));
+  assert.equal(saved.rooms.length, 1);
+  const second = await serve(t, { dataDir });
+  assert.deepEqual((await second.poll(host)).room.deck.cards, cards);
+  await second.stop();
+});
+
+test('旧数字牌在大厅中撤下，已开桌可继续至返回大厅，其他房间不受影响', async t => {
+  const dataDir = await temp(t);
+  const first = await openTable(t, { dataDir });
+  const lobby = await first.create();
+  const none = await first.create();
+  await first.stop();
+  const path = join(dataDir, 'rooms.snapshot');
+  const saved = JSON.parse(await readFile(path, 'utf8'));
+  const oldDeck = { mode: 'numbers', labels: ['1', '2', '3'], order: [], dealt: 0 };
+  saved.rooms.find(r => r.code === first.room.code).deck = { ...oldDeck, order: [2, 0, 1], dealt: 1 };
+  saved.rooms.find(r => r.code === lobby.room.code).deck = oldDeck;
+  await writeFile(path, JSON.stringify(saved));
+  const second = await serve(t, { dataDir });
+  assert.deepEqual((await second.poll(lobby)).room.deck, none.room.deck);
+  assert.deepEqual((await second.poll(none)).room.deck, none.room.deck);
+  const { a, b } = first;
+  const restored = (await second.poll(a)).room;
+  assert.equal(restored.deck.current, '3');
+  const ballotId = restored.ballot.id;
+  await second.act(a, 'shuffle', { ballotId }, 409);
+  await second.act(a, 'vote', { ballotId, choice: 'A' });
+  await second.act(b, 'vote', { ballotId, choice: 'B' });
+  assert.deepEqual((await second.act(a, 'newBallot', { ballotId })).room.deck.history, ['3', '1']);
+  assert.deepEqual((await second.act(a, 'reset')).room.deck, none.room.deck);
+  await second.act(a, 'setDeck', { mode: 'numbers' }, 400);
   await second.stop();
 });
