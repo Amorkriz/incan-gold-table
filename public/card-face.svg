@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="120" height="160" viewBox="0 0 120 160">
+  <defs>
+    <linearGradient id="trim" x1="0" y1="0" x2=".75" y2="1">
+      <stop stop-color="#f9d58b"/><stop offset=".3" stop-color="#c48938"/><stop offset=".58" stop-color="#efc774"/><stop offset="1" stop-color="#9c631f"/>
+    </linearGradient>
+    <radialGradient id="paper" r=".74">
+      <stop stop-color="#fffdf1"/><stop offset=".65" stop-color="#fff4d6"/><stop offset="1" stop-color="#f5d897"/>
+    </radialGradient>
+    <clipPath id="window"><rect x="6" y="6" width="108" height="148" rx="4.5"/></clipPath>
+    <g id="rays" stroke="#ae702a" stroke-width="1.15" stroke-linecap="round">
+      <path d="M0-9L0-13M3.4-8.3L4.1-10M6.4-6.4L9.1-9.1M8.3-3.4L10-4.1"/>
+    </g>
+    <g id="filigree" fill="none" stroke="#b68234" stroke-width="1" stroke-linejoin="round">
+      <path d="M9 27V10H26L22 14H13V23ZM14 14L18 18"/>
+      <path d="M19 16L22 19 19 22 16 19Z" fill="#d9a44e" stroke="none"/>
+      <path d="M26 22H40L45 25M31 25H37L40 27"/>
+      <circle cx="43" cy="22" r="1.2" fill="#b68234" stroke="none"/>
+    </g>
+  </defs>
+  <rect width="120" height="160" rx="10" fill="url(#trim)"/>
+  <rect x="1.4" y="1.4" width="117.2" height="157.2" rx="8.8" fill="url(#paper)" stroke="#9b6128" stroke-width=".8"/>
+  <g clip-path="url(#window)">
+    <path d="M0 121L13 125 24 121 36 127 47 120 51 122 56 119 70 128 76 123 82 126 93 118 98 121 105 120 121 130V160H0Z" fill="#b1d4c5"/>
+    <path d="M37 128L48 122 51 123 56 119 57 123 60 125 55 123 53 125 51 124 47 127 46 125Z" fill="#fff9e5"/>
+    <path d="M0 115L8 119 12 117 19 122 23 121 32 126 39 134 48 130 55 134 63 127 66 128 75 120 79 124 81 124 87 131 96 127 107 132 120 123V160H0Z" fill="#78b9ad"/>
+    <path d="M6 117L12 117 21 125 18 124 25 130 16 125 12 121 10 123ZM64 129L75 120 82 126 77 125 75 127 74 124 69 129 69 127Z" fill="#e4f4de"/>
+    <path d="M12 118L15 125 20 128 23 133 10 129ZM75 122L77 128 84 137 75 132 70 134Z" fill="#4c918e"/>
+    <path d="M0 134L19 128 31 134 39 133 53 139 64 136 69 132 75 133 90 128 94 129 105 119 120 114V160H0Z" fill="#408e88"/>
+    <path d="M120 119L111 123 102 127 96 134 83 141 101 139 118 131ZM0 130L15 127 19 132 35 138 42 139 61 151 0 153Z" fill="#236966"/>
+    <path d="M0 136L18 138 25 142 44 146 52 146 65 141 80 140 90 135 107 132 120 125V160H0Z" fill="#154c47"/>
+    <path d="M0 144L11 143 23 146 35 147 49 151 66 149 74 146 95 146 103 142 120 141V160H0Z" fill="#103c39"/>
+    <path d="M48 148L55 147 60 150 65 147 72 148M40 148H44M76 148H80" fill="none" stroke="#fcd789" stroke-width="1.05"/>
+    <path d="M60 141L63 144 60 147 57 144Z" fill="#fcd789"/>
+  </g>
+  <rect x="6" y="6" width="108" height="148" rx="4.5" stroke="url(#trim)" stroke-width="1.15" fill="none"/>
+  <use xlink:href="#filigree"/><use xlink:href="#filigree" transform="translate(120 0) scale(-1 1)"/>
+  <g transform="translate(60 22)">
+    <use xlink:href="#rays"/><use xlink:href="#rays" transform="rotate(90)"/>
+    <use xlink:href="#rays" transform="rotate(180)"/><use xlink:href="#rays" transform="rotate(270)"/>
+    <circle r="6.8" fill="#f8bd4e" stroke="#b7772a"/>
+    <path d="M-5 0A5 5 0 0 1 0-5" fill="none" stroke="#fff0a5" stroke-width="1.4" stroke-linecap="round"/>
+  </g>
+</svg>

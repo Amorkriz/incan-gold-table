@@ -1,3 +1,4 @@
+import { board, hasDeck, deckSummary, editDeck, openHistory } from './deck.js';
 import { icon as i } from './icons.js';
 const $ = id => document.getElementById(id);
 const app = $('app'), modal = $('modal');
@@ -39,10 +40,12 @@ paintSound();
 $('help').innerHTML=i('help');
 $('sound').onclick=()=>{ sound=!sound;set('sound',sound?'on':'off');paintSound();beep();toast(sound?'音效已开启':'已静音') };
 $('help').onclick=()=>show('使用说明',`<div class="guide">
-  <p>这是非官方实体桌游助手。请自备牌组，按手边的说明书翻牌、分配宝藏和结算。</p>
+  <p>非官方联机助手。可以直接在线发牌。默认提供数字示例牌，也可以导入你自己的牌组。牌面效果和得分由玩家结算。</p>
   <h3>01　集合</h3><p>一人创建房间，其他人扫码或通过链接加入。房间号仅与伙伴分享。电脑伙伴会随机选择，适合测试。</p>
-  <h3>02　同时亮牌</h3><p>选好「继续」或「撤退」，所有参与者都选好后同时公开。揭晓前可改选。</p>
-  <h3>03　记分和参与</h3><p>房主点玩家可记分或暂停其参与，分数全桌可见。正在暗选时名单调整立即生效，亮牌后调整则下次生效。返回大厅会清空分数。</p>
+  <h3>02　线上发牌</h3><p>房主点「设置牌组」，选择自定义并粘贴牌名或导入文本文件。开桌时自动发第一张，之后每回合从剩余牌里随机发一张，所有人看到的牌相同。</p>
+  <h3>03　同时亮牌</h3><p>选好「继续」或「撤退」，所有参与者都选好后同时公开。揭晓前可改选。</p>
+  <p>全员亮牌后，房主点「下一回合」就会发下一张。也可开启「自动发牌」，在房主页面保持打开且没有弹窗时，亮牌 5 秒后发下一张。牌堆用完后需重新洗牌。</p>
+  <h3>04　记分和参与</h3><p>房主点玩家可记分或暂停其参与，分数全桌可见。正在暗选时名单调整立即生效，亮牌后调整则下次生效。返回大厅会清空分数。</p>
   <p>刷新页面可重连。所有人断线两小时后，房间自动清理。</p>
   <a href="https://zh.boardgamearena.com/gamepanel?game=incangold" target="_blank" rel="noopener noreferrer">在 Board Game Arena 在线游玩 ↗</a>
   <a href="https://github.com/Amorkriz/incan-gold-table" target="_blank" rel="noopener noreferrer">查看开源代码 ↗</a></div>`);
@@ -54,6 +57,7 @@ function toast(message) {
 function show(title,content) {
   modal.innerHTML=`<div class="row dtop"><h2 id="dialogTitle">${title}</h2><button aria-label="关闭" class="bare" data-do="close">${i('close')}</button></div>${content}`;
   if(!modal.open)modal.showModal();
+  if(autoDeal)stopClock();
 }
 modal.addEventListener('click',e=>{
   if(e.target!==modal)return;
@@ -61,7 +65,7 @@ modal.addEventListener('click',e=>{
   if(e.clientX<r.left || e.clientX>r.right || e.clientY<r.top || e.clientY>r.bottom)modal.close();
 });
 function waiting(status) {
-  connecting=status;
+  if(connecting!==status){connecting=status;updateClock()}
   $('status').hidden=!status;
   $('status').textContent=status?'网络中断，正在重连…':'';
 }
@@ -71,7 +75,7 @@ function landing() {
     <img class="sun" src="sun.svg" alt="">
     <div class="eyebrow">INCAN GOLD</div>
     <h1>印加宝藏</h1>
-    <div class="sub">实体桌游 · 联机助手</div>
+    <div class="sub">线上发牌 · 联机助手</div>
     <div class="identity">
       <button class="pick" data-do="avatar" aria-label="更换头像">${avatarImg(avatar)}<span>${i('pen',12)}</span></button>
       <div class="nick"><label for="nick">探险者昵称</label>
@@ -82,7 +86,7 @@ function landing() {
     <button class="btn amber" data-do="create">${i('plus',24)} 创建房间</button>
     <button class="btn green" data-do="join">${i('enter',23)} 加入房间</button>
     </div>
-    <button class="footlink" data-do="help">${i('group',17)} 2–8 人 <span>·</span> 配合实体牌使用 ${i('help',15)}</button>
+    <button class="footlink" data-do="help">${i('group',17)} 2–8 人 <span>·</span> 随机发牌 ${i('help',15)}</button>
   </section>`;
   $('nick').oninput=e=>nickname=e.target.value;
   $('nick').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)e.target.blur()};
@@ -97,6 +101,7 @@ function joinDialog(no='') {
   if(!no)$('code').focus();
 }
 function leave(clear=true) {
+  autoDeal=false;stopClock();
   currentPoll?.abort();modal.close();waiting(false);
   if(clear)set('ticket-'+code,null);
   if(code===get('code'))set('code',null);
@@ -136,7 +141,12 @@ function update(next) {
   if(prev && (prev.phase!==room.phase || prev.hostId!==room.hostId))modal.close();
   if(prev && (prev.players.length<room.players.length || (room.ballot?.revealed&&!prev.ballot?.revealed)))beep(true);
   if(prev?.hostId && prev.hostId!==room.hostId && isHost())toast('你已成为房主');
+  if(!isHost()||room.phase!=='table'||!hasDeck(room.deck))autoDeal=false;
+  const fresh=room.phase==='table' && (!prev?.ballot || room.deck?.history.length!==prev.deck?.history.length ||
+    (room.ballot.id!==prev.ballot.id && prev.ballot.revealed));
+  if(fresh && $('historyList') && modal.open)modal.close();
   render();
+  if(fresh)document.querySelector('.drawCard')?.classList.add('dealt');
 }
 async function watch() {
   currentPoll?.abort();
@@ -174,6 +184,7 @@ async function action(action,extras={}) {
     if(session!==token)return;
     modal.close();
     if(data.room)update(data.room);else leave();
+    return true;
   }catch(e){
     if(session!==token)return;
     if([401,404].includes(e.status)) leave();
@@ -200,19 +211,20 @@ function member(p,onTable) {
 }
 function roomTitle() {
   return `<div class="roomhead row"><div><small>房间号</small><strong>${code}</strong></div>
-    ${room.phase==='lobby'?`<button class="invite" data-do="invite">${i('qr',19)} 邀请伙伴</button>`:'<span class="subtle">同步亮牌</span>'}
+    ${room.phase==='lobby'?`<button class="invite" data-do="invite">${i('qr',19)} 邀请伙伴</button>`:isHost()?`<button class="link" data-do="deck">${i('stack',18)} ${hasDeck(room.deck)?'洗牌 / 换牌':'设置牌组'}</button>`:'<span class="subtle">同步亮牌</span>'}
     <button class="bare" data-do="leave" aria-label="离开房间">${i('exit')}</button></div>`;
 }
 function lobby() {
   const n=room.players.length, me=seat(room.me), ok=n>=2&&room.players.every(p=>p.online&&p.ready);
   return `<section class="paper box lobby">${roomTitle()}
+    ${deckSummary(room.deck,isHost())}
     <div class="row sectiontitle"><h2>探险小队 <small>${n} / 8</small></h2>
       ${isHost()&&n<8?`<button class="link" data-do="addBot">${i('bot',18)} 添加电脑</button>`:''}</div>
     <div class="members">${room.players.map(p=>member(p,false)).join('')}</div>
     ${n===1?`<button class="empty" data-do="invite">${i('plus')} 扫码或分享链接，邀请伙伴入座</button>`:''}
     <div class="actionBar">
-      <div class="hint">${isHost()?(n<2?'等待伙伴加入，也可添加电脑试用':ok?'全员就绪，请备好实体牌组':'等待其他伙伴准备'):me.ready?'已准备，等待房主开桌':'准备好后，房主就能开桌'}</div>
-      ${isHost()?`<button class="btn amber" data-do="start" ${ok?'':'disabled'}>${i('compass')} 进入牌桌</button>`:
+      <div class="hint">${isHost()?(n<2?'等待伙伴加入，也可添加电脑试用':ok?(hasDeck(room.deck)?'全员就绪，开桌时自动发第一张':'全员就绪，可开桌暗选'):'等待其他伙伴准备'):me.ready?'已准备，等待房主开桌':'准备好后，房主就能开桌'}</div>
+      ${isHost()?`<button class="btn amber" data-do="start" ${ok?'':'disabled'}>${i('compass')} ${hasDeck(room.deck)?'开桌发牌':'进入牌桌'}</button>`:
         `<button class="btn ${me.ready?'green':'amber'}" data-do="ready">${i('check')} ${me.ready?'取消准备':'我准备好了'}</button>`}
     </div></section>`;
 }
@@ -226,17 +238,59 @@ function table() {
     <div class="members">${room.players.map(p=>member(p,true)).join('')}</div>
     <div class="hint">${isHost()?'点队员记分或调整参与名单':'房主负责记录分数及调整参与名单'}</div></div>
     <div class="decision">
-    <div class="eyebrow">第 ${b.id} 次选择</div>
+    ${hasDeck(room.deck)?board(room.deck):`<div class="eyebrow">第 ${b.id} 次选择</div>`}
     <h2>${b.revealed?'全员亮牌':!me.active?'本次旁观':b.mine?'已秘密选择':'决定去留'}</h2>
     <div class="hint" aria-live="polite">${b.revealed?'继续 '+a+' 人 · 撤退 '+d+' 人':'已选 '+voted+' / '+count+' 人 · 全员选好后同时亮牌'}</div>
     <div class="choices">${['A','B'].map(c=>`<button class="choice ${c} ${b.mine===c?'picked':''}" aria-pressed="${b.mine===c}" data-do="vote" data-id="${c}" ${b.revealed||!me.active?'disabled':''}>${i(c==='A'?'mountain':'tent',34)}${c==='A'?'继续':'撤退'}${b.mine===c?i('check',19):''}</button>`).join('')}</div>
-    ${isHost()?`<button class="${b.revealed?'btn amber':'link'}" data-do="next">${b.revealed?'下一次选择':'重新发起选择'}${i('arrow',18)}</button>`:
-    `<div class="hint">${b.revealed?'等待房主发起下一次选择':me.active?'揭晓前可以更改选择':'等待房主安排加入'}</div>`}
+    ${advanceControls()}
     </div></div></section>`;
 }
+function advanceControls() {
+  const ballot=room.ballot, deck=room.deck, dealing=hasDeck(deck);
+  const last=dealing && !deck.remaining;
+  if(!isHost())return `<div class="hint">${ballot.revealed?(last?'牌已发完，等待房主洗牌':'等待房主开启下一回合'):seat(room.me).active?'揭晓前可以更改选择':'等待房主安排加入'}</div>`;
+  const advance=ballot.revealed ?
+    (last?`<button class="btn amber" data-do="deck">牌已发完 · 重新洗牌 ${i('stack')}</button>`:
+      `<button class="btn amber" data-do="next"><span id="nextTitle">${dealing?'下一回合 · 发一张':'下一次选择'}</span>${i('arrow',18)}</button>`):'';
+  const retry=!ballot.revealed?`<button class="link" data-do="next">${dealing?'本张重选':'重新发起选择'}</button>`:'';
+  const auto=dealing&&!last?`<button class="auto" data-do="auto" role="switch" aria-checked="${autoDeal}"><span></span>自动发牌</button>`:'';
+  return advance + (retry||auto ? `<div class="advance">${retry}${auto}</div>`:'');
+}
+
+// Advance only while this host is actively looking at the table.
+// Keep the countdown tied to one ballot, including across other players' refreshes.
+let autoDeal=false, clock, clockId, until;
+function stopClock(){
+  clearInterval(clock);
+  clock=clockId=null;
+  if($('nextTitle') && hasDeck(room?.deck))$('nextTitle').textContent='下一回合 · 发一张';
+}
+function updateClock(){
+  const b=room?.ballot;
+  if(!autoDeal || !isHost() || !b?.revealed || !room.deck.remaining || !room.players.some(p=>p.active&&!p.bot) ||
+     connecting || document.hidden || modal.open) { stopClock();return }
+  if(clockId!==b.id){
+    stopClock();
+    clockId=b.id;
+    until=Date.now()+5000;
+    clock=setInterval(updateClock,200);
+  }
+  const seconds=Math.ceil((until-Date.now())/1000);
+  if(seconds>0){
+    if($('nextTitle'))$('nextTitle').textContent=`${seconds} 秒后发牌 · 立即发`;
+  }else if(!busy){
+    stopClock();
+    action('newBallot',{ballotId:b.id}).then(success=>{
+      if(!success && room){autoDeal=false;render()}
+    });
+  }
+}
+modal.addEventListener('close',updateClock);
+document.addEventListener('visibilitychange',updateClock);
 function render() {
   document.body.className=room.phase==='table'?'playing':'inroom';
   app.innerHTML=room.phase==='table'?table():lobby();
+  updateClock();
 }
 function manage(id) {
   const p=seat(id);
@@ -276,6 +330,10 @@ async function inviteDialog() {
   }catch {if($('qr'))$('qr').textContent='请用链接或房间号邀请'}
 }
 const events={
+  deck:()=>editDeck(room,{show,toast,action,get,set}),
+  history:()=>openHistory(room.deck,show),
+  auto:()=>{autoDeal=!autoDeal;render();toast(autoDeal?'亮牌 5 秒后自动发下一张':'已切换为房主手动推进')},
+
   create:()=>enter('create',null,nickname),join:()=>joinDialog(),
   random:()=>{nickname=randomName();$('nick').value=nickname},
   help:()=>$('help').click(),close:()=>modal.close(),
@@ -288,7 +346,7 @@ const events={
   transfer:id=>confirmAction('转交房主？',`将由 ${esc(seat(id)?.name)} 管理本房间。`,'确认转交','transfer',{target:id}),
   vote:choice=>action('vote',{choice,ballotId:room.ballot.id}),
   reset:()=>confirmAction('返回大厅？','所有人的得分将清零，房间和座位保留。','清分并返回','reset'),
-  next:()=>room.ballot.revealed?action('newBallot',{ballotId:room.ballot.id}):confirmAction('重新选择？','本次选择将作废，分数保留。','重新选择','newBallot',{ballotId:room.ballot.id}),
+  next:()=>room.ballot.revealed?action('newBallot',{ballotId:room.ballot.id}):confirmAction('重新选择？','本次选择将作废，当前牌和分数保留。','重新选择','newBallot',{ballotId:room.ballot.id,redraw:false}),
   participate:id=>seat(id)?action('participate',{target:id,active:!seat(id).active}):modal.close(),
   minus:()=>$('total').value=Math.max(0,(Number($('total').value)||0)-1),
   plus:()=>$('total').value=Math.min(99999,(Number($('total').value)||0)+1),

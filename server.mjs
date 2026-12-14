@@ -11,6 +11,8 @@ const SEATS = 8;
 const ONLINE = 40_000;
 const HOST_GRACE = 90_000;
 const ROOM_TTL = 2 * 60 * 60 * 1000;
+const MAX_JSON_BYTES = 8 * 1024;
+const NUMBERS = Array.from({ length: 20 }, (_, i) => String(i + 1));
 const BOT_NAMES = ['松露', '羽毛', '山雀', '风铃', '琥珀', '阿布', '星芒', '椰子'];
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -49,11 +51,18 @@ function fail(res, err) {
 }
 async function bodyJSON(req) {
   check(/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] || ''), 415, 'BAD_TYPE', '请提交 JSON 数据。');
+  if (Number(req.headers['content-length']) > MAX_JSON_BYTES) {
+    req.resume();
+    throw new HttpError(413, 'TOO_LARGE', '请求内容超过 8 KB，请缩短牌名或减少牌数。');
+  }
   const buffers = [];
   let bytes = 0;
-  for await (const chunk of req) {
+  for await (const chunk of req.iterator({ destroyOnReturn: false })) {
     bytes += chunk.length;
-    check(bytes <= 4096, 413, 'TOO_LARGE', '请求内容过长。');
+    if (bytes > MAX_JSON_BYTES) {
+      req.resume();
+      throw new HttpError(413, 'TOO_LARGE', '请求内容超过 8 KB，请缩短牌名或减少牌数。');
+    }
     buffers.push(chunk);
   }
   let body;
@@ -114,12 +123,50 @@ function addPlayer(room, { name, avatar }, token) {
   room.players.push(player);
   return player;
 }
+
+// Keep the original labels separate from the secret permutation. Repeated labels
+// represent distinct physical cards, and a restored table retains its exact order.
+function makeDeck(mode, cards) {
+  check(['numbers', 'custom', 'none'].includes(mode), 400, 'BAD_DECK', '请选择有效的牌组。');
+  let labels = mode === 'numbers' ? NUMBERS : [];
+  if (mode === 'custom') {
+    check(Array.isArray(cards) && cards.length >= 1 && cards.length <= 100,
+      400, 'BAD_DECK', '自定义牌组需要 1～100 张牌。');
+    labels = cards.map((card, index) => {
+      const label = typeof card === 'string' ? card.normalize('NFC').trim() : '';
+      check(label && [...label].length <= 32 && !/[\p{Cc}\p{Cs}\p{Zl}\p{Zp}\u202a-\u202e\u2066-\u2069]/u.test(label)
+        && /[^\s\p{Cf}\p{M}]/u.test(label), 400, 'BAD_CARD',
+        '第 ' + (index + 1) + ' 张牌的名称应为 1～32 个字符，不能包含换行。');
+      return label;
+    });
+  }
+  return { mode, labels, order: [], dealt: 0 };
+}
+function dealFirst(deck) {
+  const order = deck.labels.map((_, i) => i);
+  for (let i = order.length - 1; i > 0; i--) {
+    const j = randomInt(i + 1);
+    [order[i], order[j]] = [order[j], order[i]];
+  }
+  deck.order = order;
+  deck.dealt = order.length ? 1 : 0;
+}
+function deckView(room, me) {
+  const { mode, labels, order, dealt } = room.deck;
+  const history = order.slice(0, dealt).map(i => labels[i]);
+  return {
+    mode, total: labels.length, remaining: labels.length - dealt, history,
+    current: history.at(-1) ?? null,
+    cards: mode === 'custom' && me === room.hostId ? labels : null
+  };
+}
 function view(room, me) {
   const atTable = room.phase === 'table';
   const revealed = atTable && room.revealed;
   const mine = room.players.find(p => p.id === me);
   return {
     code: room.code, version: room.version, hostId: room.hostId, phase: room.phase, me,
+    deck: deckView(room, me),
     ballot: atTable ? { id: room.ballotId, revealed, mine: mine.choice } : null,
     players: room.players.map(({ id, name, bot, ready, online, seat, avatar, score, choice, active }) => ({
       id, name, bot, ready, online, seat, avatar,
@@ -149,6 +196,8 @@ function designate(room, next) {
 }
 function reset(room) {
   room.phase = 'lobby';
+  room.deck.order = [];
+  room.deck.dealt = 0;
   for (const p of room.players) {
     p.ready = p.bot || p.id === room.hostId;
     p.active = true;
@@ -170,7 +219,7 @@ function depart(room, member) {
     revealIfReady(room);
   }
 }
-function act(room, me, { action, ready, target, choice, ballotId, delta, active }) {
+function act(room, me, { action, ready, target, choice, ballotId, delta, active, mode, cards, redraw }) {
   const lobby = () => check(room.phase === 'lobby', 409, 'STARTED', '请先返回大厅。');
   const table = () => check(room.phase === 'table', 409, 'NOT_STARTED', '请先进入桌面。');
   const host = () => check(me.id === room.hostId, 403, 'HOST_ONLY', '只有房主可以进行此操作。');
@@ -207,10 +256,15 @@ function act(room, me, { action, ready, target, choice, ballotId, delta, active 
       depart(room, bot);
       break;
     }
+    case 'setDeck':
+      host(); lobby();
+      room.deck = makeDeck(mode, cards);
+      break;
     case 'start':
       host(); lobby();
       check(room.players.length >= 2, 409, 'TOO_FEW', '请至少邀请一位伙伴。');
       check(room.players.every(p => p.ready && p.online), 409, 'NOT_READY', '请等待所有玩家在线并准备。');
+      dealFirst(room.deck);
       room.phase = 'table';
       for (const p of room.players) { p.score = 0; p.active = true; }
       newBallot(room);
@@ -238,9 +292,30 @@ function act(room, me, { action, ready, target, choice, ballotId, delta, active 
       break;
     case 'newBallot':
       host(); table();
-      check(ballotId == null || ballotId === room.ballotId, 409, 'STALE_BALLOT', '已开始新一轮。');
+      check(ballotId === room.ballotId || (room.deck.legacy && ballotId == null),
+        409, 'STALE_BALLOT', '表决已更新，请刷新后再试。');
+      check(redraw === undefined || typeof redraw === 'boolean', 400, 'BAD_REDRAW', '请确认是否换牌。');
+      // A final vote can arrive while the host is confirming a restart. Do not
+      // silently discard a newly revealed result or advance the deck in this race.
+      check(redraw !== false || !room.revealed, 409, 'REVEALED', '本次选择刚刚公开，请查看结果后再继续。');
+      check(redraw !== true || room.revealed, 409, 'NOT_REVEALED', '本次表决尚未结束。');
+      if (room.revealed && room.deck.mode !== 'none') {
+        check(room.deck.dealt < room.deck.order.length, 409, 'DECK_EMPTY', '牌已抽完，请重新洗牌。');
+        room.deck.dealt++;
+      }
       newBallot(room);
       break;
+    case 'shuffle': {
+      host(); table();
+      check(ballotId === room.ballotId, 409, 'STALE_BALLOT', '表决已更新，请刷新后再试。');
+      const deck = mode === undefined ? room.deck : makeDeck(mode, cards);
+      check(deck.mode !== 'none', 409, 'NO_DECK', '请先选择要使用的牌组。');
+      dealFirst(deck);
+      room.deck = deck;
+      for (const p of room.players) p.active = true;
+      newBallot(room);
+      break;
+    }
     case 'score':
       host(); table();
       check(player, 400, 'BAD_TARGET', '请选择要计分的玩家。');
@@ -272,6 +347,8 @@ export function createApp({
       const saved = JSON.parse(readFileSync(snapshot, 'utf8'));
       for (const room of saved.rooms) {
         if (now() - room.touched >= ROOM_TTL) continue;
+        // Rooms created before the deck feature keep their original no-card flow.
+        room.deck ??= { ...makeDeck('none'), legacy: true };
         room.version++;
         for (const p of room.players) p.online = p.bot;
         rooms.set(room.code, room);
@@ -383,7 +460,7 @@ export function createApp({
     if (!creating) check(typeof code === 'string' && /^\d{4}$/.test(code), 400, 'BAD_CODE', '请输入四位房间号。');
     const time = now();
     const room = creating
-      ? { code: allocateCode(), version: 0, hostId: null, phase: 'lobby', players: [], touched: time }
+      ? { code: allocateCode(), version: 0, hostId: null, phase: 'lobby', players: [], touched: time, deck: makeDeck('numbers') }
       : rooms.get(code);
     if (!room || time - room.touched >= ROOM_TTL) throw missing();
     if (creating || path === '/api/join') {
