@@ -1,8 +1,10 @@
 # 印加宝藏 · 五轮探险
 
-[在线游玩](https://cogniflux.me/incan-gold/) · [游戏引擎](game.mjs) · [规则测试](tests/game.test.mjs) · [原创美术](docs/ART.md)
+[中文游玩](https://cogniflux.me/incan-gold/?lang=zh) · [Play in English](https://cogniflux.me/incan-gold/?lang=en) · [游戏引擎](game.mjs) · [规则测试](tests/game.test.mjs) · [原创美术](docs/ART.md)
 
-《Incan Gold》2024 基本版的非官方中文网页版，支持手机和电脑。3–8 人同桌，服务端负责洗牌、翻牌、分配宝石、判定灾难和五轮结算。无需实体牌，也不用下载客户端。
+The game supports English and Chinese. Use the language switch in the lobby or at the table. Each player can choose a language independently. Shared links use `?lang=en` or `?lang=zh`.
+
+《Incan Gold》2024 基本版的非官方中英双语网页版，支持手机和电脑。3–8 人同桌，服务端负责洗牌、翻牌、分配宝石、判定灾难和五轮结算。无需实体牌，也不用下载客户端。
 
 ![手机和电脑共享同一副牌，图为电脑端对局](docs/expedition.jpg)
 

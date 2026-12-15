@@ -1,3 +1,4 @@
+import { t } from './i18n.js';
 import { moments } from './moments.js';
 import { relic } from './expedition.js';
 
@@ -45,7 +46,7 @@ export function createEffects(audio, enabled=true) {
     if(!control)return;
     control.disabled=system.matches;
     control.setAttribute('aria-checked',String(allowed()));
-    control.querySelector('b').textContent=system.matches?'系统已减弱动态效果':enabled?'牌桌动效已开启':'牌桌动效已关闭';
+    control.querySelector('b').textContent=system.matches?t('系统已减弱动态效果','Reduced motion is enabled on this device'):enabled?t('牌桌动效已开启','Animations on'):t('牌桌动效已关闭','Animations off');
   }
   updatePreference();
   system.addEventListener?.('change',updatePreference);

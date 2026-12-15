@@ -20,14 +20,15 @@
 <header>
   <div class="status" id="status" hidden></div>
   <div class="utilities">
+    <button class="tool language" id="language" aria-label="Switch to English">EN</button>
     <button class="tool" id="sound" aria-label="关闭音效"></button>
     <button class="tool" id="help" aria-label="使用说明"></button>
   </div>
 </header>
-<main id="app"><p class="waiting">正在连接营地…</p></main>
+<main id="app"><p class="waiting" aria-live="polite"></p></main>
 <div id="effects" aria-hidden="true"></div>
 <dialog id="modal" aria-labelledby="dialogTitle"></dialog>
 <div id="toast" role="status"></div>
-<noscript>请在浏览器中开启 JavaScript。</noscript>
+<noscript>请在浏览器中开启 JavaScript。 Please enable JavaScript in your browser.</noscript>
 </body>
 </html>

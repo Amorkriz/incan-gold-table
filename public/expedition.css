@@ -268,3 +268,58 @@
  .gamePlay .tentBar span b{font-size:15px}
  .gamePlay .choice{font-size:15px}
 }
+
+/* A language switch remains reachable on the table and in a direct invitation. */
+.language{font:700 15px/1 system-ui,sans-serif}
+.dtop .language{margin-left:auto;color:var(--jade);background:#e2e9d5;border-radius:50%}
+html:lang(en){font-family:system-ui,-apple-system,sans-serif}
+:lang(en) .home{container-type:inline-size}
+:lang(en) h1{font:bold min(17cqw,64px)/1.22 Georgia,"Times New Roman",serif;letter-spacing:-.045em;margin:6px auto}
+:lang(en) .sub,:lang(en) .btn{letter-spacing:.01em;padding-left:0}
+:lang(en) .eyebrow{letter-spacing:.17em;padding-left:.17em}
+:lang(en) .questType{font-size:10.5cqw;letter-spacing:.005em}
+:lang(en) .questCard.artifact>b{font-size:12cqw}
+:lang(en) .questCard>b{white-space:nowrap}
+:lang(en) .artGrid span{text-align:center;min-width:0;line-height:1.4}
+:lang(en) .artGrid b,:lang(en) .artGrid small{overflow-wrap:anywhere;max-width:100%}
+:lang(en) .dangers{grid-template-columns:repeat(5,minmax(0,1fr))}
+:lang(en) .dangers>span{flex-direction:column}
+:lang(en) .actionInfo span{white-space:nowrap}
+:lang(en) .gameGuide .explainArt img{flex:none}
+:lang(en) .gameResults .btn{font-size:16px}
+:lang(en) .gameFeedback p{display:flex;align-items:center;justify-content:center;flex-wrap:wrap}
+:lang(en) .artKey{flex-wrap:wrap}
+@media(max-width:430px){
+ :lang(en) .entryLinks{gap:10px}
+ :lang(en) .footlink{gap:4px;letter-spacing:0}
+ :lang(en) .footlink svg:last-child:not(:first-child){display:none}
+ :lang(en) .expedition .roomhead{gap:8px}
+ :lang(en) .questCard.artifact>b{font-size:12.4cqw}
+ :lang(en) .collection .artGrid small{font-size:10px}
+ :lang(en) .collection .artGrid b{font-size:11px}
+ :lang(en) .actionInfo b{font-size:14px}
+ :lang(en) .gamePlay .choice{font-size:16px}
+ :lang(en) .gameFeedback .nextRelic{font-size:12px}
+ :lang(en) .crewRow .state{padding-inline:4px}
+ :lang(en) .deckSummary.classicSet{gap:8px}
+ :lang(en) .relicTrack span{padding:2px 3px 2px 1px}
+}
+@media(max-width:379px), (orientation:landscape) and (max-height:610px) and (max-width:790px){
+ :lang(en) .tentBar{font-size:12px;padding-inline:6px}
+ :lang(en) .tentBar span{gap:2px}
+ :lang(en) .tentBar span svg{width:15px}
+ :lang(en) .tentBar>svg,:lang(en) .roundBar strong small{display:none}
+ :lang(en) .roundBar strong{font-size:14px}
+ :lang(en) .choice{font-size:15px;gap:4px}
+ :lang(en) .choice svg:first-child{width:21px}
+ :lang(en) .choice svg:nth-child(2){top:2px;right:3px;width:14px;height:14px}
+ :lang(en) .dangers b{font-size:10px;text-align:center}
+ :lang(en) .crewRow .cargo,:lang(en) .crewRow .state{font-size:11px}
+ :lang(en) .crewRow{gap:5px}
+ :lang(en) .nextRelic{flex-wrap:wrap}
+}
+@media(orientation:landscape) and (max-height:610px){
+ .utilities{flex-direction:column}
+ :lang(en) .home .btn{font-size:14px}
+ :lang(en) .home .btn svg{width:19px}
+}
