@@ -2,7 +2,7 @@ import { t, lang, setLanguage, apiMessage, decision, playerName, countOf, points
 import { createSound } from './sound.js';
 import { createEffects } from './effects.js';
 import { board, hasDeck, deckSummary, editDeck, openHistory, zoomCard } from './deck.js';
-import { guide, classicSummary, catalog, enlarged, trail, journal, expedition } from './expedition.js';
+import { decisions, routeBoard, guide, classicSummary, catalog, enlarged, trail, journal, expedition } from './expedition.js';
 import { icon as i } from './icons.js';
 const $ = id => document.getElementById(id);
 const app = $('app'), modal = $('modal');
@@ -22,6 +22,8 @@ let avatar = Math.max(0,Math.min(7,Number(get('avatar'))||0));
 let nickname = get('nickname'), generatedName = !nickname, sound = get('sound') !== 'off';
 if(generatedName)nickname=randomName();
 let code = fromInvite ? invite : get('code'), token = code && get('ticket-'+code);
+// The trail keeps observed public outcomes until the lobby or a new game.
+let seenChoices=[];
 let room, connecting = false, busy = false, currentPoll, toastTimer;
 const avatarImg = n => `<img class="face" src="avatars/${n}.svg" alt="${animals()[n]}">`;
 const isHost = () => room && room.hostId===room.me;
@@ -153,6 +155,7 @@ function joinDialog(no='',joinName=nickname) {
   if(!no)$('code').focus();
 }
 function leave(clear=true) {
+  seenChoices=[];
   effects.reset();
   autoDeal=false;stopClock();
   currentPoll?.abort();modal.close();waiting(false);
@@ -195,6 +198,11 @@ async function enter(type,number,name,practice=false) {
 function update(next,entering=false) {
   if(!next || (room && next.version<=room.version))return;
   const prev=room;room=next;
+  if(!prev?.game || !room.game || prev.code!==room.code || prev.game.turn>room.game.turn)seenChoices=[];
+  if(room.game && room.game.turn!==seenChoices.at(-1)?.turn) {
+    const outcome=decisions(room);
+    if(outcome)seenChoices.push({...outcome,index:room.game.path.length});
+  }
   if (prev?.phase!==room.phase || prev?.ballot?.id!==room.ballot?.id) window.scrollTo(0,0);
   if(prev && prev.phase!==room.phase)$('toast').classList.remove('on');
   if(prev && (prev.phase!==room.phase || prev.hostId!==room.hostId))modal.close();
@@ -217,6 +225,8 @@ function update(next,entering=false) {
     (room.ballot.id!==prev.ballot.id && prev.ballot.revealed));
   if(fresh && ($('historyList') || modal.querySelector('.largeCard')) && modal.open)modal.close();
   render();
+  if(prev && !prev.ballot?.revealed && room.ballot?.revealed && prev.ballot?.id===room.ballot.id)
+    effects.showVote(room);
   if(fresh){
     document.querySelector('.drawCard')?.classList.add('dealt');
     if(prev&&hasDeck(room.deck))audio.play('deal');
@@ -294,7 +304,7 @@ function member(p,onTable) {
   if(!p.online&&(!onTable||!room.ballot.revealed)){status=t('离线','Offline');state=''}
   const edit=isHost()&&(onTable||!mine);
   const tag=edit?'button':'div';
-  return `<${tag} class="member" ${edit?`data-do="manage" data-id="${p.id}"`:''}>
+  return `<${tag} class="member" data-player="${p.id}" ${edit?`data-do="manage" data-id="${p.id}"`:''}>
     ${avatarImg(p.avatar)}<div class="who"><b>${esc(playerName(p))}</b><small>${mine?t('我 ','You '):''}${owner&&onTable?t('房主 ','Host '):''}${p.bot&&onTable?t('电脑 ','Bot '):''}${!p.online&&status!==t('离线','Offline')?t('离线','Offline'):''}</small></div>
     <span class="flag ${state}">${status}</span>
     ${onTable?`<b class="points">${p.score}${i('gem',15)}</b>`:''}${edit?i(onTable?'pen':'more',16):''}
@@ -337,7 +347,7 @@ function table() {
     ${hasDeck(room.deck)?board(room.deck):`<div class="eyebrow">${t(`第 ${b.id} 次选择`,`Vote ${b.id}`)}</div>`}
     <h2>${b.revealed?t('全员亮牌','Choices revealed'):!me.active?t('本次旁观','Watching this turn'):b.mine?t('已秘密选择','Vote recorded'):t('决定去留','Explore or return?')}</h2>
     <div class="hint" aria-live="polite">${b.revealed?t('继续 '+a+' 人 · 撤退 '+d+' 人',`Explore ${a} · Return ${d}`):t('已选 '+voted+' / '+count+' 人 · 全员选好后同时亮牌',`${voted} / ${count} voted · All choices revealed together`)}</div>
-    <div class="choices">${['A','B'].map(c=>`<button class="choice ${c} ${b.mine===c?'picked':''}" aria-pressed="${b.mine===c}" data-do="vote" data-id="${c}" ${b.revealed||!me.active?'disabled':''}>${i(c==='A'?'mountain':'tent',34)}${decision(c)}${b.mine===c?i('check',19):''}</button>`).join('')}</div>
+    ${b.revealed?routeBoard(room):`<div class="choices">${['A','B'].map(c=>`<button class="choice ${c} ${b.mine===c?'picked':''}" aria-pressed="${b.mine===c}" data-do="vote" data-id="${c}" ${b.revealed||!me.active?'disabled':''}>${i(c==='A'?'mountain':'tent',34)}${decision(c)}${b.mine===c?i('check',19):''}</button>`).join('')}</div>`}
     ${advanceControls()}
     </div></div></section>`;
 }
@@ -403,7 +413,7 @@ function render(languageChanged=false) {
     next.innerHTML=expedition(room);
     if(!languageChanged && current?.dataset.turn===String(room.game.turn)){
       const keep=current.dataset.stage===room.game.stage?
-        ['.vault','.roundBar','.tentBar']:['.focusCard','.roundBar'];
+        ['.vault','.roundBar','.tentBar','.routeBoard']:['.focusCard','.roundBar'];
       for(const selector of keep){
         const node=current.querySelector(selector);
         if(node)next.content.querySelector(selector)?.replaceWith(node);
@@ -505,7 +515,7 @@ async function inviteDialog() {
 }
 const events={
   deck:()=>editDeck(room,{show,toast,action,get,set}),
-  history:()=>room.game?show(t('第 '+room.game.round+' 轮路径','Round '+room.game.round+' trail'),trail(room)):openHistory(room.deck,show),
+  history:()=>room.game?show(t('第 '+room.game.round+' 轮路径','Round '+room.game.round+' trail'),trail(room,seenChoices)):openHistory(room.deck,show),
   catalog:()=>show(t('35 张探险牌','35 expedition cards'),catalog(room)),
   journal:()=>show(t('我的帐篷','My tent'),journal(room)),
   motion:()=>set('motion',effects.toggle()?'on':'off'),

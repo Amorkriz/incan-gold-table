@@ -59,3 +59,49 @@ test('第五轮结束展示所有并列获胜者，终局不再推进',()=>{
   assert.equal(html.match(/class="winner"/g).length,3);
   assert.doesNotMatch(html,/<u>|data-do="(?:vote|advance)"/);
 });
+
+test('public reveal summary has no hidden votes, tent totals, or old votes',async()=>{
+  const {decisions,routeBoard}=await import('../public/expedition.js');
+  const g=newGame(players);
+  choose(g,'a','B');
+  choose(g,'b','A');
+  assert.equal(decisions(table(g)),null);
+  assert.equal(routeBoard(table(g)),'');
+  choose(g,'c','A');
+  g.seats.b.bank=99999;
+  const room=table(g);
+  const entry=decisions(room);
+  assert.deepEqual(entry.moves.map(m=>[m.id,m.route]),[['a','B'],['b','A'],['c','A']]);
+  assert.equal(entry.moves[0].gems,g.seats.a.secured);
+  assert.equal(entry.moves[1].gems,g.seats.b.carry);
+  assert.doesNotMatch(JSON.stringify(entry),/bank|99999/);
+  assert.match(routeBoard(table(g,'c')),/&lt;u&gt;甲&lt;\/u&gt;/);
+  assert.match(trail(room,[{...entry,index:1}]),/小队行动/);
+  g.deck.push({kind:'treasure',value:5});
+  advance(g);
+  choose(g,'b','A');choose(g,'c','B');
+  assert.deepEqual(decisions(table(g)).moves.map(m=>m.id),['b','c']);
+});
+
+test('a repeat hazard only shows actual victims and losses, never a false vote',async()=>{
+  const {decisions}=await import('../public/expedition.js');
+  const g=newGame(players);
+  g.seats.b.carry=4;
+  choose(g,'a','B');choose(g,'b','A');choose(g,'c','A');
+  g.path.push({kind:'hazard',value:'rocks'});
+  g.deck.push({kind:'hazard',value:'rocks'});
+  advance(g);
+  const {moves}=decisions(table(g));
+  assert.deepEqual(moves.map(m=>m.route),['lost','lost']);
+  assert.equal(moves[0].gems,4);
+  assert.equal(moves[0].id,'b');
+});
+
+test('manual vote does not show the bot choice until reveal',async()=>{
+  const {decisions,routeBoard}=await import('../public/expedition.js');
+  const r={ballot:{id:17,revealed:false},players:[{id:'b',bot:true,name:'羽毛',avatar:1,choice:'A'}]};
+  assert.equal(decisions(r),null);
+  r.ballot.revealed=true;
+  assert.match(routeBoard(r),/data-route="A"/);
+  assert.equal(decisions(r).moves[0].gems,null);
+});

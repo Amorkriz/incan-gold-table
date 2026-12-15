@@ -88,7 +88,45 @@ function description(room) {
 export function enlarged(room) {
   return `<div class="largeQuest">${card(room.game.path.at(-1))}</div><p class="explain cardExplain">${description(room)}</p>`;
 }
-export function trail(room) {
+// Capture only the shared side of a resolved vote, never a whole game view.
+// Voted is public before the reveal, but it must not imply a destination.
+export function decisions(room){
+  const g=room.game;
+  if(g ? g.stage==='choosing'||!g.result : !room.ballot?.revealed)return null;
+  const moves=[];
+  for(const p of room.players){
+    const seat=g?g.seats[p.id]:p;
+    const lost=g?.result.hazard && g.result.victims.includes(p.id);
+    const route=lost?'lost':seat.choice;
+    if(!lost && route!=='A' && route!=='B')continue;
+    moves.push({id:p.id,route,
+      gems:!g?null:lost?seat.dropped:route==='A'?seat.carry:seat.secured,
+      artifacts:route==='B'&&g?.result.exit.length===1?[...g.result.claimed]:[]});
+  }
+  return moves.length?{round:g?.round,turn:g?.turn||room.ballot.id,moves}:null;
+}
+export function routeBoard(room,record=decisions(room),archive=false){
+  if(!record)return '';
+  const lines=['A','B','lost'].map(route=>{
+    const group=record.moves.filter(a=>a.route===route);
+    if(!group.length)return '';
+    const returning=route==='B',lost=route==='lost';
+    const caption=lost?t('遇灾','Fled'):returning?t('回营','Return'):t('继续','Explore');
+    const meaning=lost?t('损失','Lost'):returning?t('带回','Banked'):t('随身','Pack');
+    return `<div class="routeLane" data-route="${route}"><strong>${i(lost?'close':returning?'tent':'mountain',18)}${caption}</strong>
+      <div class="routeParty">${group.map(move=>{
+        const p=room.players.find(member=>member.id===move.id);
+        if(!p)return '';
+        const label=room.me===p.id?t('我','You'):playerName(p);
+        const treasure=move.artifacts.map(v=>art(relic(v))+v).join('');
+        return `<span class="routeTag" data-route-seat="${esc(p.id)}">
+          ${face(p)}<span>${esc(label)}</span>${move.gems===null?'':`<b aria-label="${meaning} ${move.gems}">${art('gem')}${lost?'−':''}${move.gems}</b>`}
+          ${treasure?`<em aria-label="${t('神器','Artifacts')} ${move.artifacts.join(', ')}">${treasure}</em>`:''}</span>`;
+      }).join('')}</div></div>`;
+  }).join('');
+  return `<div class="routeBoard" ${archive?'':'role="status"'}>${lines}</div>`;
+}
+export function trail(room,records=[]) {
   const g=room.game;
   const rows=g.path.map((c,j)=>{
     let note;
@@ -99,7 +137,9 @@ export function trail(room) {
       <b>${title(c)}${c.kind==='hazard'?'':' '+c.value}</b><span>${note}</span></li>`;
   });
   return `<p class="trailInfo">${t(`共翻开 ${g.path.length} 张 · 牌堆剩余 ${g.remaining} 张`,`${g.path.length} revealed · ${g.remaining} left in deck`)}</p>
-    <ol class="trail gameTrail" id="historyList">${rows.reverse().join('')}</ol>`;
+    <ol class="trail gameTrail" id="historyList">${rows.reverse().join('')}</ol>
+    ${records.length?`<h3>${t('小队行动','Team actions')}</h3>${records.slice().reverse().map(r=>
+      `<div class="routeLog"><small>${t('第 '+r.round+' 轮 · 第 '+r.index+' 张','Round '+r.round+' · Card '+r.index)}</small>${routeBoard(room,r,true)}</div>`).join('')}`:''}`;
 }
 export function journal(room) {
   const g=room.game,s=g.seats[room.me];
@@ -161,6 +201,7 @@ function controls(room) {
     t(`${r.exit.length} 人同时回营${bonus}${g.available.length?'，神器留在路上':''}`,`${r.exit.length} returned together${bonus}${g.available.length?' · Artifacts stay on the trail':''}`);
   if(r.lost.length)message+=' · '+t(r.lost.length+' 件神器遗失',countOf(r.lost.length,'artifact')+' lost');
   return `<div class="gameFeedback ${r.hazard?'dangerText':''}" role="status"><h3>${message}</h3>
+    ${routeBoard(room)}
     ${g.stage==='roundEnd'?`<small class="nextRelic">${t('下一轮加入','Next round adds')} ${art(relic(room.deck.artifacts[g.round]))} ${room.deck.artifacts[g.round]}${t(' 分神器','-point artifact')}</small>`:''}
     ${final(g)?'':`<p><span id="gameClock"></span>
       ${owner(room)?`<button class="link" data-do="advance">${g.stage==='roundEnd'?t('立即出发','Start now'):t('立即翻牌','Draw now')} ${i('arrow',16)}</button>`:''}</p>`}

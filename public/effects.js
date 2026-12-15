@@ -180,6 +180,43 @@ export function createEffects(audio, enabled=true) {
       if(g.seats[el.dataset.player]?.active)pop(el.querySelector('.cargo'),at+420,1.1);
     });
   }
+  // All votes become public together. Walk the portraits from the crew
+  // to their two destinations during the existing reveal window.
+  function showRoutes(room,at){
+    const tags=[...many('#app .routeTag')];
+    if(!tags.length)return;
+    const pace=Math.min(215,790/Math.max(1,tags.length-1));
+    tags.forEach((tag,index)=>{
+      const id=tag.dataset.routeSeat;
+      const row=$('#app [data-player="'+id+'"]');
+      const start=point(row?.querySelector('.face'));
+      const dest=point(tag.querySelector('.face'));
+      const delay=at+60+index*pace;
+      const lost=tag.closest('.routeLane').dataset.route==='lost';
+      const back=tag.closest('.routeLane').dataset.route==='B';
+      const tint=lost?'#ffd1bd':back?'#bce7c8':'#ffe194';
+      animate(row,'watch-explorer',[
+        {boxShadow:'0 0 0 0 transparent'},{boxShadow:'0 0 0 3px '+tint,backgroundColor:tint,offset:.32},
+        {boxShadow:'0 0 0 0 transparent'}
+      ],750,delay);
+      const moving=visible(start)&&visible(dest);
+      if(moving)flight(tag.querySelector('.face').src,start,dest,delay,34);
+      const landed=delay+(moving?300:45);
+      animate(tag,'explorer-route',[
+        {opacity:0,transform:`translate(${back?12:-12}px,5px) scale(.85)`},
+        {opacity:1,transform:'translate(0,0) scale(1.06)',offset:.64},
+        {opacity:1,transform:'none'}
+      ],390,landed);
+      if(!room.game || lost || !back)return;
+      const payout=tag.querySelector('b');
+      if(room.game.seats[id].secured){
+        flight('art/gem.svg',point($('.onPath strong')),point(payout),landed+60,20);
+        pop(payout,landed+355,1.2);
+      }
+      const artifact=tag.querySelector('em');
+      if(artifact)pop(artifact,landed+430,1.17);
+    });
+  }
   function reveal(g,at){
     animate($('.gameFeedback'),'choices-revealed',{opacity:[.35,1],transform:['translateY(6px)','none']},230,at);
     many('.crewRow').forEach(el=>{
@@ -255,8 +292,8 @@ export function createEffects(audio, enabled=true) {
       switch(name){
         case 'round': pop($('.relicTrack .current'),at,1.18);break;
         case 'deal': flip(g,p,at);break;
-        case 'disaster': disaster(p,at);break;
-        case 'reveal': reveal(g,at);break;
+        case 'disaster': disaster(p,at);showRoutes(room,at+230);break;
+        case 'reveal': reveal(g,at);showRoutes(room,at);break;
         case 'bank': bank(room,at);break;
         case 'claim': claim(room,at);break;
         case 'safe': pop($('.nextRelic img'),at);break;
@@ -266,6 +303,10 @@ export function createEffects(audio, enabled=true) {
     }
   }
   return {reset,updatePreference,
+    showVote(room){
+      if(!allowed()||document.hidden||!room.ballot?.revealed)return;
+      try{clearMotion();originY=window.scrollY;showRoutes(room,0)}catch{clearMotion()}
+    },
     toggle(){enabled=!enabled;updatePreference();return enabled},
     play(previous,room,entering){
       // Rendering, voting and countdowns must work even on partial WAAPI implementations.
