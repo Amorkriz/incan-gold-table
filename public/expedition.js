@@ -35,7 +35,6 @@ export function guide() {
     <h3>${t('结算与胜负','Scoring and winning')}</h3><p>${t('全员回营或发生灾难时本轮结束，剩余宝石交回，已翻出却无人带走的神器永久遗失。未翻出的神器留在牌堆里。帐篷中的宝石对他人保密，神器公开。','A round ends when everyone returns or a hazard strikes twice. Spare gems go back to the supply. Unclaimed artifacts on the trail are lost for good. Undrawn artifacts stay in the deck. Your tent gems are private, but everyone can see your artifacts.')}</p>
     <p>${t('第五轮结束后，帐篷宝石加神器分最高者获胜。同分时神器更多者胜，仍同分则共同获胜。','After five rounds, add your tent gems and artifact points. The highest score wins. Ties go to the player with more artifacts. If still tied, share the win.')}</p>
     <h3>${t('联机提示','Reconnecting')}</h3><p>${t('断线可在原浏览器重新连接。离线满 90 秒后，电脑会临时代选，回来即可接着玩。主动离开后电脑接替到本局结束。','Reconnect using the same browser. After 90 seconds offline, a bot chooses for you until you return. If you leave the room, a bot takes your seat for the rest of the game.')}</p>
-    <a href="https://github.com/Amorkriz/incan-gold-table" target="_blank" rel="noopener noreferrer">${t('查看开源代码 ↗','View source code ↗')}</a>
     <small>${t('非官方网页版 · 依据 2024 年基本版规则','Unofficial web version · 2024 base game rules')}</small>
   </div>`;
 }

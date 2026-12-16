@@ -77,3 +77,13 @@ test('English rules, cards, trail, hazards, round transitions and final standing
   assert.match(expedition(final),/&lt;Alex&gt; 获胜/);
   assert.match(journal(final),/黄金王冠/);
 });
+
+test('the bilingual rules dialog keeps its help text and has no outbound links',()=>{
+  for (const [lang,title] of [['zh','联机提示'],['en','Reconnecting']]) {
+    setLanguage(lang);
+    const html=guide();
+    assert.ok(html.includes(title));
+    assert.doesNotMatch(html,/<a\b|https?:\/\/|github|查看开源代码|view source code/i);
+  }
+  setLanguage('zh');
+});
